@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random Forest Visualizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE classroom launcher, same look as the three tools
+   IDEA a trailhead sign: three marked paths, in the order to walk them
+   PICTURE the three cards themselves, numbered by order of use
+   COLOUR white / night green ground, forest green lead
+   TYPE Manrope 800 titles + Manrope text
+   LAYOUT header band, three cards in a row on a laptop, stacked on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1511);--ink:light-dark(#13201a,#e6efe9);--soft:light-dark(#5d6d64,#9fb2a6);--line:light-dark(#d7e0da,#2a3a31);--panel:light-dark(#f3f7f4,#152019);--forest:light-dark(#1d6a44,#62c48f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif}
+.band{padding:28px max(5vw,16px)}
+header{background:var(--forest);color:#fff}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800}
+header p{margin:8px 0 0;max-width:64ch}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;max-width:1240px}
+a.card{display:block;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--panel)}
+a.card:hover,a.card:focus-visible{border-color:var(--forest);outline:none;box-shadow:0 0 0 2px var(--forest)}
+.n{display:inline-block;width:34px;height:34px;border-radius:50%;background:var(--forest);color:#fff;font-weight:800;text-align:center;line-height:34px;margin-bottom:8px}
+a.card h2{margin:0 0 6px;font-size:22px;font-weight:800}
+a.card p{margin:0;color:var(--soft)}
+@media(max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Random Forest Visualizer</h1>
+  <p>Three tools for seeing how a random forest is built and tuned, using the diabetes data from class. Work through them in order.</p>
+</header>
+<main class="band">
+  <div class="cards">
+    <a class="card" href="forest-builder.html"><span class="n">1</span><h2>Forest Builder</h2><p>20 patients. Step through a forest one decision at a time and watch the trees vote.</p></a>
+    <a class="card" href="forest-builder-full.html"><span class="n">2</span><h2>Forest Builder: Full Data</h2><p>All 768 patients. Grow full-size trees, explore any branch, and see which columns matter.</p></a>
+    <a class="card" href="search-builder.html"><span class="n">3</span><h2>Search Builder</h2><p>Watch RandomizedSearchCV try settings on validation slices and pick a winner.</p></a>
+  </div>
+</main>
+</body>
+</html>
