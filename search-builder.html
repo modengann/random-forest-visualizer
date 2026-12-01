@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday classroom tool, the companion to Forest Builder: same look, same words
+   IDEA a tournament board: every combination of settings plays five rounds, the best average wins
+   PICTURE the settings board filling in, beside the patients split into five colored slices
+   COLOUR white / night green ground, forest green lead, coral = diabetes, blue = no diabetes, yellow = being checked
+   TYPE Manrope 800 titles + Manrope text
+   LAYOUT laptop: patients left, board + current step right, results table and final test below; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1511);--ink:light-dark(#13201a,#e6efe9);--soft:light-dark(#5d6d64,#9fb2a6);--line:light-dark(#d7e0da,#2a3a31);--panel:light-dark(#f3f7f4,#152019);--forest:light-dark(#1d6a44,#62c48f);--dia:light-dark(#cf3f37,#ff7a6d);--no:light-dark(#2459c4,#7fa8ff);--pick:light-dark(#fff3c4,#3b3413);--best:light-dark(#d9f2e3,#1d3a29)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:20px max(4vw,16px)}
+header.band{background:var(--forest);color:#fff;padding-block:18px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800}
+header p{margin:6px 0 0;max-width:72ch}
+h2{font-size:20px;margin:0 0 8px;font-weight:800}
+code,.mono{font-family:ui-monospace,Menlo,monospace;font-size:.9em}
+.controls{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;background:var(--panel);border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
+.ctl b{color:var(--ink);font-size:15px}
+.ctl small{font-size:13px;font-family:ui-monospace,Menlo,monospace;color:var(--soft);margin-top:-4px}
+select,input[type=number]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}
+input[type=number]{width:6.5em}
+.tog{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:15px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--forest)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--forest);border-color:var(--forest);color:#fff}
+button:hover{border-color:var(--forest)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--forest);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.status{font-size:15px;color:var(--soft);padding-top:0}
+.status b{color:var(--ink)}
+.main-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:24px;padding-top:0}
+.slice{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;align-items:center;padding:6px 8px;border-radius:8px;border:1px solid transparent;margin-bottom:4px}
+.slice .nm{font-size:14px;font-weight:600}
+.slice .nm small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+.slice.val{background:var(--pick);border-color:light-dark(#e6cf6a,#6b5b1c)}
+.slice.fit{border-color:var(--forest)}
+.slice.fit .nm small{color:var(--forest)}
+.slice.all{border-color:var(--line);grid-template-columns:minmax(0,1fr)}
+.slice.all .nm{display:flex;gap:8px;align-items:baseline}
+.lockbox.hide{display:none}
+.dots{display:flex;flex-wrap:wrap;gap:4px}
+.d{width:13px;height:13px;border-radius:50%;background:var(--c)}
+.d.ghost{background:var(--line)}
+.d.wrong{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.lockbox{margin-top:12px;border:2px dashed var(--line);border-radius:10px;padding:10px 12px}
+.lockbox.open{border-style:solid;border-color:var(--forest)}
+.lockbox p{margin:0 0 6px;font-size:14px;color:var(--soft)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--soft);margin:8px 0 0}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);margin-right:5px;vertical-align:-1px}
+.board{border-collapse:separate;border-spacing:6px;width:100%;table-layout:fixed}
+.board th{font-size:14px;color:var(--soft);font-weight:600;text-align:center;padding:2px}
+.board th.rh{text-align:right;padding-right:6px}
+.board td{height:52px;border-radius:8px;text-align:center;font-weight:800;font-size:17px;font-variant-numeric:tabular-nums;border:1px solid var(--line);background:var(--bg);color:var(--soft)}
+.board td.skip{background:var(--panel);font-weight:400;font-size:14px}
+.board td.wait{color:var(--ink);font-weight:600;font-size:14px;border-style:dashed;border-color:var(--forest)}
+.board td.part{color:var(--ink);font-size:14px;font-weight:600;background:var(--pick)}
+.board td.done{color:var(--ink)}
+.board td.cur{box-shadow:0 0 0 3px var(--forest)}
+.board td.best{background:var(--best);border-color:var(--forest);color:var(--forest)}
+.cfg{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--panel)}
+.cfg .note{margin:6px 0 0}
+.axisctl{display:grid;grid-template-columns:7em minmax(0,13em) minmax(0,1fr);gap:6px 10px;align-items:center;margin-bottom:6px}
+.vals{display:flex;flex-wrap:wrap;gap:6px}
+.vals button{min-height:36px;min-width:44px;padding:4px 10px;font-variant-numeric:tabular-nums}
+.vals button[aria-pressed=true]{background:var(--forest);border-color:var(--forest);color:#fff}
+.board th.axt{font-size:14px;color:var(--ink);font-weight:800;text-align:center;padding:0 0 2px}
+.board th.axv{padding:0;vertical-align:middle}
+.board th.axv span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:14px;color:var(--ink);font-weight:800;white-space:nowrap}
+.board th.axt code,.board th.axv code{font-weight:400;color:var(--soft)}
+@media(max-width:600px){.axisctl{grid-template-columns:minmax(0,1fr)}}
+.step{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-height:150px}
+.step p{margin:4px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{border-radius:999px;padding:3px 10px;font-size:14px;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.chip.on{background:var(--forest);border-color:var(--forest);color:#fff;font-weight:600}
+.scroll{overflow-x:auto}
+table.res{border-collapse:collapse;width:100%;font-size:14px}
+table.res th,table.res td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.res th{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--soft);font-weight:400}
+table.res tr.top td{background:var(--best);font-weight:800}
+table.res tr.cur td{background:var(--pick)}
+.final{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.big{font-size:clamp(28px,4vw,40px);font-weight:800;line-height:1.1;margin:4px 0}
+.note{font-size:14px;color:var(--soft)}
+.peek{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--panel)}
+@media(max-width:860px){.main-grid,.final{grid-template-columns:minmax(0,1fr)}.btns{margin-left:0}}
+@media(max-width:480px){.board td{font-size:14px;height:44px}.slice{grid-template-columns:6em minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Search Builder</h1>
+  <p>RandomizedSearchCV, one step at a time. 120 real patients from the diabetes data, the same 4 columns as Forest Builder. Each combination of settings builds a forest five times and checks it on a different slice of patients each time.</p>
+</header>
+
+<section class="band controls" aria-label="Search settings">
+  <label class="ctl" for="nIter"><b>Combinations to try</b><small>n_iter</small>
+    <select id="nIter"><option>5</option><option>8</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select></label>
+  <label class="ctl" for="cv"><b>Validation slices</b><small>cv</small>
+    <select id="cv"><option>3</option><option selected>5</option></select></label>
+  <label class="ctl" for="grid"><b>Try every combination</b><small>GridSearchCV</small><span class="tog"><input type="checkbox" id="grid"> on</span></label>
+  <label class="ctl" for="seed"><b>Seed</b><small>random_state</small><input type="number" id="seed" value="1" min="1" max="9999"></label>
+  <div class="btns">
+    <button id="back" type="button">◀ Back</button>
+    <button id="step" type="button" class="main">Step ▶</button>
+    <button id="play" type="button">Play</button>
+    <button id="combo" type="button">Finish combination</button>
+    <button id="all" type="button">Run whole search</button>
+    <button id="restart" type="button">Restart</button>
+  </div>
+</section>
+
+<p class="band status" id="status" aria-live="polite"></p>
+
+<section class="band main-grid">
+  <div>
+    <h2>The patients</h2>
+    <div id="slices"></div>
+    <div class="legend">
+      <span><span class="dot" style="--c:var(--dia)"></span>Diabetes</span>
+      <span><span class="dot" style="--c:var(--no)"></span>No diabetes</span>
+      <span><span class="dot" style="--c:var(--pick);outline:1px solid var(--line)"></span>Slice being checked (validation)</span>
+    </div>
+    <div class="lockbox" id="lockbox"></div>
+  </div>
+  <div>
+    <h2>The settings board</h2>
+    <div class="cfg">
+      <div class="axisctl"><label for="rowKey"><b>Board rows</b></label><select id="rowKey"></select><div class="vals" id="rowVals" role="group" aria-label="Values to try for the rows"></div></div>
+      <div class="axisctl"><label for="colKey"><b>Board columns</b></label><select id="colKey"></select><div class="vals" id="colVals" role="group" aria-label="Values to try for the columns"></div></div>
+      <p class="note" id="fixedNote"></p>
+    </div>
+    <div class="scroll"><table class="board" id="board" aria-label="Average validation score for each combination"></table></div>
+    <div class="step" id="stepbox" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="band">
+  <h2>The results table <code>cv_results_</code></h2>
+  <div class="scroll"><table class="res" id="res"></table></div>
+  <p class="note">The same columns you see in the notebook. One row per combination tried; each <code>split</code> column is one round's score on its validation slice.</p>
+</section>
+
+<section class="band final" id="final"></section>
+
+<p class="band note">Data: 160 real patients from the Pima diabetes data used in class, chosen at random: 120 for the search and 40 locked away for the final test. Forests have 25 trees unless Trees is on the board, so the page runs fast (scikit-learn's default is 100), and every tree is built exactly as in <a href="forest-builder.html">Forest Builder</a>. Settings that are not on the board stay fixed: 25 trees, 2 columns per question (scikit-learn's <code>"sqrt"</code>), at least 1 patient per leaf, and no depth limit. With 4 columns, the notebook's <code>"sqrt"</code> and <code>0.5</code> both mean 2 columns, and <code>1.0</code> means all 4.</p>
+
+<script>
+{
+const COLS = ["glucose", "bmi", "age", "bp"];
+const TRAIN = [[87,34.6,22,78,0],[164,30.8,32,84,1],[78,36.9,21,88,0],[129,26.4,28,64,1],[106,39.5,38,82,0],[122,36.2,28,52,0],[154,32.4,45,78,1],[129,41.2,38,62,1],[114,44.2,27,80,0],[103,39.1,31,66,1],[100,29.7,21,64,0],[125,32.3,27,80,1],[161,21.9,65,50,0],[187,36.4,36,70,1],[91,27.3,22,62,0],[100,36.6,46,78,1],[154,32.8,23,62,0],[75,29.7,33,64,0],[82,28.5,25,52,0],[102,39.5,42,74,1],[180,36.5,35,90,1],[189,34.3,41,104,1],[75,33.3,38,82,0],[135,26.7,62,54,0],[125,27.6,49,78,1],[160,30.5,39,54,1],[107,36.6,25,62,1],[168,32.9,41,64,1],[114,24.9,57,74,0],[106,26.5,29,60,1],[90,34.9,56,85,1],[90,24.4,24,80,0],[138,40.1,28,82,0],[117,45.2,24,80,0],[139,28.6,26,64,0],[95,32.1,24,70,0],[83,29.3,36,78,0],[126,38.5,49,88,0],[105,20,22,68,0],[179,37.8,22,50,1],[137,48.8,37,108,1],[157,39.4,30,74,0],[111,29.5,22,58,0],[111,34.2,24,64,0],[145,37.9,40,80,1],[126,29.6,40,78,0],[96,37.3,40,78,0],[158,31.6,66,90,1],[101,24.2,26,50,0],[93,22.5,22,56,0],[181,40,22,78,1],[79,43.5,23,60,0],[142,30.4,43,90,1],[130,22.6,21,96,0],[108,27,52,80,1],[95,36.8,57,72,0],[108,24,35,44,0],[147,29.5,50,80,1],[132,34.4,44,80,1],[136,37.1,43,70,1],[134,25.9,81,74,0],[152,34.2,33,78,1],[123,33.1,40,70,0],[195,25.1,55,70,1],[111,22.6,21,62,0],[124,34,38,74,1],[162,53.2,25,76,1],[158,29.8,63,70,0],[62,32.6,41,78,0],[109,42.7,54,92,0],[105,24.3,21,58,0],[85,31.2,42,78,0],[101,45.6,38,86,1],[112,34.8,24,80,0],[95,23.9,22,60,0],[87,23.2,32,80,0],[95,36.5,26,80,0],[109,25.4,21,60,0],[148,37.6,51,84,1],[130,23.1,22,64,0],[128,36.5,37,88,1],[101,35.7,26,76,0],[100,46.8,31,88,0],[71,20.4,22,48,0],[189,30.1,59,60,1],[100,32.9,28,66,1],[173,38.4,25,82,1],[111,24.6,31,65,0],[111,30.1,23,86,0],[135,42.3,24,68,1],[91,33.1,22,70,0],[163,31.6,28,70,1],[110,31.9,29,66,0],[95,19.6,25,66,0],[127,34.4,22,46,0],[131,31.6,32,88,1],[81,27.5,22,86,0],[194,26.1,67,80,0],[91,39.9,25,68,0],[95,35.4,28,60,0],[136,29.9,50,90,0],[152,50,36,88,1],[147,49.3,27,94,1],[108,36.1,33,72,0],[153,40.6,39,88,0],[80,34.2,27,82,1],[110,37.6,30,92,0],[89,31.2,23,76,0],[144,41.3,28,82,0],[134,28.9,23,70,1],[119,45.6,29,86,1],[130,34.2,45,70,1],[90,23.5,25,60,0],[105,33.7,29,80,1],[148,32.5,22,66,0],[124,35.8,21,60,0],[130,28.6,21,60,0],[169,29.9,31,74,1],[147,33.7,65,78,0],[189,31.2,29,64,1]];
+const TEST = [[138,34.6,21,60,1],[122,27.6,45,78,0],[118,42.9,21,80,1],[137,24.8,21,68,0],[196,37.5,57,76,1],[95,32,31,64,1],[93,28.7,23,50,0],[180,42,25,66,1],[99,36.6,21,60,0],[120,39.7,29,76,0],[175,33.6,38,62,1],[166,26.6,66,74,0],[128,27.5,22,82,0],[112,25,24,66,0],[120,38.9,41,80,0],[97,27.2,22,68,0],[144,32,58,82,1],[179,44.1,23,90,1],[142,32.4,63,80,0],[170,34.5,30,64,1],[102,25.1,21,52,0],[138,33.2,35,76,0],[136,35,35,84,1],[111,46.8,45,84,1],[184,37,31,78,1],[167,37.6,43,106,1],[161,30.4,47,86,1],[72,31.6,38,78,0],[190,35.5,66,92,1],[183,40.8,45,94,0],[124,33.2,26,80,0],[104,18.4,27,76,0],[106,25.8,27,72,0],[122,35.9,26,76,0],[126,43.4,42,90,1],[80,39.8,28,80,0],[106,34.2,22,70,0],[126,27.4,21,86,0],[123,32,34,80,0],[92,25.9,31,62,0]];
+
+const SET = {
+  min_samples_leaf: {label: "Fewest patients per leaf", short: "leaf", vals: [1, 2, 3, 5, 10, 20, 50], on: [1, 5, 10, 20, 50], fixed: 1},
+  max_features: {label: "Columns per question", short: "columns", vals: [1, 2, 3, 4], on: [1, 2, 3, 4], fixed: 2},
+  max_depth: {label: "Max depth", short: "depth", vals: [1, 2, 3, 4, 6, "None"], on: [1, 2, 3, "None"], fixed: "None"},
+  n_estimators: {label: "Trees", short: "trees", vals: [1, 5, 10, 25, 50, 100], on: [1, 5, 25, 100], fixed: 25}
+};
+const KEYS = Object.keys(SET), ON = {};
+for (const k of KEYS) ON[k] = new Set(SET[k].on);
+const BOARD = {row: "min_samples_leaf", col: "max_features"};
+function boardCombos(){
+  const order = k => SET[k].vals.filter(v => ON[k].has(v));
+  const rows = order(BOARD.row), cols = BOARD.col === "none" ? [null] : order(BOARD.col);
+  return rows.flatMap(r => cols.map(c => {
+    const p = {}; for (const k of KEYS) p[k] = SET[k].fixed;
+    p[BOARD.row] = r; if (c !== null) p[BOARD.col] = c;
+    return {r, c, p};
+  }));
+}
+
+/* ---------- the same tree-building rules as Forest Builder ---------- */
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
+function counts(D,idx){let c=[0,0];for(const i of idx)c[D[i][4]]++;return c}
+function uniq(idx){return new Set(idx).size}
+function gini(c){const n=c[0]+c[1];if(!n)return 0;const p=c[1]/n;return 1-p*p-(1-p)*(1-p)}
+function bestSplit(D,idx,col,m){
+  const rows=idx.map(i=>[D[i][col],D[i][4],i]).sort((a,b)=>a[0]-b[0]);
+  const n=rows.length,tot=counts(D,idx),U=uniq(idx),seen=new Set();let L=[0,0],uL=0,best=null;
+  for(let j=0;j<n-1;j++){
+    L[rows[j][1]]++;if(!seen.has(rows[j][2])){seen.add(rows[j][2]);uL++}
+    if(rows[j][0]===rows[j+1][0])continue;
+    if(uL<m||U-uL<m)continue;
+    const R=[tot[0]-L[0],tot[1]-L[1]],nl=L[0]+L[1];
+    const g=(nl*gini(L)+(n-nl)*gini(R))/n,thr=Math.round((rows[j][0]+rows[j+1][0])/2*100)/100;
+    if(!best||g<best.g-1e-12)best={col,thr,g};
+  }
+  return best;
+}
+function growTree(D,idx,k,m,md,r){
+  const root={idx,depth:0},queue=[root];
+  while(queue.length){
+    const nd=queue.shift();nd.c=counts(D,nd.idx);
+    const order=COLS.map((_,i)=>i);
+    for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+    const drawn=order.slice(0,k);
+    let q=null;
+    if(nd.c[0]&&nd.c[1]&&uniq(nd.idx)>=2*m&&(md==="None"||nd.depth<md)){
+      const ok=drawn.map(c=>bestSplit(D,nd.idx,c,m)).filter(Boolean);
+      if(ok.length)q=ok.reduce((a,b)=>(b.g<a.g-1e-12||(Math.abs(b.g-a.g)<=1e-12&&b.col<a.col))?b:a);
+    }
+    if(q){nd.q=q;nd.kids=[{idx:nd.idx.filter(i=>D[i][q.col]<=q.thr),depth:nd.depth+1},{idx:nd.idx.filter(i=>D[i][q.col]>q.thr),depth:nd.depth+1}];queue.push(...nd.kids)}
+    else nd.pred=nd.c[1]>nd.c[0]?1:0;
+    delete nd.idx;
+  }
+  return root;
+}
+function growForest(D,ids,p,seed){
+  const r=rng(seed),trees=[];
+  for(let t=0;t<p.n_estimators;t++){const idx=[];for(let i=0;i<ids.length;i++)idx.push(ids[Math.floor(r()*ids.length)]);trees.push(growTree(D,idx,p.max_features,p.min_samples_leaf,p.max_depth,r))}
+  return trees;
+}
+function treeVote(nd,x){while(nd.q)nd=nd.kids[x[nd.q.col]<=nd.q.thr?0:1];return {pred:nd.pred,prob:nd.c[1]/(nd.c[0]+nd.c[1])}}
+function forestPred(trees,x){const v=trees.map(t=>treeVote(t,x)),yes=v.filter(o=>o.pred===1).length,no=v.length-yes;
+  if(yes!==no)return yes>no?1:0;return v.reduce((a,o)=>a+o.prob,0)/v.length>0.5?1:0}
+function score(trees,D,ids){return ids.filter(i=>forestPred(trees,D[i])===D[i][4]).length/ids.length}
+function makeFolds(k){
+  const f=new Array(TRAIN.length);
+  for(const cls of [0,1]){const ids=TRAIN.map((r,i)=>r[4]===cls?i:-1).filter(i=>i>=0);let start=0;
+    for(let j=0;j<k;j++){const size=Math.floor(ids.length/k)+(j<ids.length%k?1:0);for(let q=start;q<start+size;q++)f[ids[q]]=j;start+=size}}
+  return f;
+}
+function runSearch(s){
+  const folds=makeFolds(s.cv),r=rng(s.seed);
+  const COMBOS=boardCombos();
+  let order=COMBOS.map((_,i)=>i);
+  if(!s.grid){for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]]}order=order.slice(0,Math.min(s.nIter,order.length))}
+  const trials=order.map((ci,t)=>{
+    const {r:rv,c:cv,p}=COMBOS[ci],splits=[];
+    for(let f=0;f<s.cv;f++){
+      const fit=TRAIN.map((_,i)=>i).filter(i=>folds[i]!==f),val=TRAIN.map((_,i)=>i).filter(i=>folds[i]===f);
+      const forest=growForest(TRAIN,fit,p,s.seed*1000+ci*10+f);
+      splits.push({right:Math.round(score(forest,TRAIN,val)*val.length),n:val.length,fitN:fit.length});
+    }
+    const mean=splits.reduce((a,o)=>a+o.right/o.n,0)/s.cv;
+    return {ci,r:rv,c:cv,p,splits,mean};
+  });
+  const ranked=trials.slice().sort((a,b)=>b.mean-a.mean||a.ci-b.ci);
+  ranked.forEach((t,i)=>t.rank=i>0&&Math.abs(t.mean-ranked[i-1].mean)<1e-12?ranked[i-1].rank:i+1);
+  const best=ranked[0],all=TRAIN.map((_,i)=>i),tids=TEST.map((_,i)=>i);
+  const final=growForest(TRAIN,all,best.p,s.seed*1000+best.ci*10+9);
+  const testPreds=TEST.map(x=>forestPred(final,x));
+  for(const t of trials){t.test=t===best?testPreds.filter((p,i)=>p===TEST[i][4]).length:Math.round(score(growForest(TRAIN,all,t.p,s.seed*1000+t.ci*10+9),TEST,tids)*TEST.length)}
+  const events=[{intro:1},{intro:2}];trials.forEach((t,ti)=>{for(let f=0;f<s.cv;f++)events.push({ti,f})});events.push({final:true});
+  return {folds,trials,best,testPreds,events,combos:COMBOS,board:{...BOARD}};
+}
+window.__search={runSearch,TRAIN,TEST};
+
+/* ---------- page ---------- */
+const $=id=>document.getElementById(id);
+const CV=["var(--no)","var(--dia)"],fx=v=>v.toFixed(2);
+let S,R,pos=0,timer=null,peek=false;
+function plain(t){const B=R.board;let s=`${SET[B.row].short} ${t.r}`;if(B.col!=="none")s+=`, ${SET[B.col].short} ${t.c}`;return s}
+function code(t){const B=R.board;let s=`${B.row}=${t.r}`;if(B.col!=="none")s+=`, ${B.col}=${t.c}`;return s}
+function cfgUI(){
+  $("rowKey").innerHTML=KEYS.map(k=>`<option value="${k}"${k===BOARD.row?" selected":""}${k===BOARD.col?" disabled":""}>${SET[k].label}</option>`).join("");
+  $("colKey").innerHTML=KEYS.map(k=>`<option value="${k}"${k===BOARD.col?" selected":""}${k===BOARD.row?" disabled":""}>${SET[k].label}</option>`).join("")+`<option value="none"${BOARD.col==="none"?" selected":""}>Nothing (one column)</option>`;
+  const chips=k=>SET[k].vals.map(v=>`<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${ON[k].has(v)}">${v}</button>`).join("");
+  $("rowVals").innerHTML=chips(BOARD.row);
+  $("colVals").innerHTML=BOARD.col==="none"?`<span class="note">Only the rows are searched.</span>`:chips(BOARD.col);
+  const fixed=KEYS.filter(k=>k!==BOARD.row&&k!==BOARD.col).map(k=>`<code>${k}=${SET[k].fixed}</code>`);
+  $("fixedNote").innerHTML=`Tap values to add or remove them from the board. Not on the board, so the same for every forest: ${fixed.join(", ")}.`;
+}
+function settings(){return{nIter:+$("nIter").value,cv:+$("cv").value,grid:$("grid").checked,seed:Math.max(1,Math.min(9999,parseInt($("seed").value)||1))}}
+function rebuild(){stop();S=settings();$("nIter").disabled=S.grid;R=runSearch(S);pos=0;peek=false;render()}
+function progress(){
+  // how many rounds of each trial are done after `pos` steps
+  const done=R.trials.map(()=>0);let last=null,fin=false,intro=0;
+  for(let i=0;i<pos;i++){const e=R.events[i];if(e.intro)intro=e.intro;else if(e.final)fin=true;else{done[e.ti]++;last=e}}
+  return {done,last,fin,intro};
+}
+function render(){
+  const P=progress(),cur=P.last&&!P.fin?P.last:null,nT=R.trials.length;
+  const finishedAll=P.done.every((d,i)=>d===S.cv);
+  // status
+  const total=R.events.length;
+  const nC=R.combos.length;
+  $("status").innerHTML=P.fin?`<b>Search complete.</b> ${nT} combinations × ${S.cv} rounds = ${nT*S.cv} forests, plus one final forest.`:pos===0?`Press <b>Step ▶</b> to set up the data, then to start the search. It will try <b>${nT}</b> of the ${nC} combinations, ${S.cv} rounds each.`:`Step <b>${pos}</b> of ${total}.`;
+  $("back").disabled=pos<=0;$("step").disabled=pos>=total;$("all").disabled=pos>=total;$("combo").disabled=pos>=total;
+  $("play").textContent=timer?"Pause":"Play";
+  // slices
+  const valF=cur?cur.f:-1,setup=!cur&&!P.fin&&P.intro<2;
+  const dotsOf=rows=>rows.map(x=>`<span class="d" style="--c:${CV[x[4]]}"></span>`).join("");
+  if(setup&&P.intro===0)$("slices").innerHTML=`<div class="slice all"><div class="nm">All 160 patients<small>nothing split yet</small></div><div class="dots">${dotsOf([...TRAIN,...TEST])}</div></div>`;
+  else if(setup)$("slices").innerHTML=`<div class="slice all"><div class="nm">Training data: 120 patients<small>the search uses only these</small></div><div class="dots">${dotsOf(TRAIN)}</div></div>`;
+  else $("slices").innerHTML=Array.from({length:S.cv},(_,f)=>{
+    const ids=TRAIN.map((_,i)=>i).filter(i=>R.folds[i]===f),cls=cur?(f===valF?"val":"fit"):"";
+    const tag=cur?(f===valF?"checking":"training"):`${ids.length} patients`;
+    return `<div class="slice ${cls}"><div class="nm">Slice ${f+1}<small>${tag}</small></div><div class="dots">${ids.map(i=>`<span class="d" style="--c:${CV[TRAIN[i][4]]}"></span>`).join("")}</div></div>`}).join("");
+  const lb=$("lockbox");lb.className="lockbox"+(P.fin?" open":"")+(setup&&P.intro===0?" hide":"");
+  lb.innerHTML=P.fin?`<p><b>Test patients (40):</b> unlocked for one final check. Ringed dots are the ones the final forest got wrong.</p><div class="dots">${TEST.map((x,i)=>`<span class="d${R.testPreds[i]!==x[4]?" wrong":""}" style="--c:${CV[x[4]]}"></span>`).join("")}</div>`
+    :`<p><b>Test patients (40):</b> locked away. The search never sees them.</p><div class="dots">${TEST.map(()=>`<span class="d ghost"></span>`).join("")}</div>`;
+  // board
+  const byCombo={};R.trials.forEach((t,i)=>byCombo[t.ci]={t,i});
+  const B=R.board,rv=[...new Set(R.combos.map(c=>c.r))],cvv=[...new Set(R.combos.map(c=>c.c))];
+  const colTitle=B.col==="none"?"Average score":`${SET[B.col].label} <code>${B.col}</code> →`;
+  let html=`<colgroup><col style="width:30px"><col style="width:52px">${cvv.map(()=>"<col>").join("")}</colgroup><thead><tr><th></th><th></th><th class="axt" colspan="${cvv.length}">${colTitle}</th></tr><tr><th></th><th></th>${cvv.map(c=>`<th>${c===null?"":c}</th>`).join("")}</tr></thead><tbody>`;
+  rv.forEach((r,ri)=>{html+=`<tr>${ri===0?`<th class="axv" rowspan="${rv.length}"><span>${SET[B.row].label} <code>${B.row}</code></span></th>`:""}<th class="rh">${r}</th>`;
+    for(const c of cvv){const ci=R.combos.findIndex(x=>x.r===r&&x.c===c),e=byCombo[ci];
+      if(!e){html+=`<td class="skip">–</td>`;continue}
+      const d=P.done[e.i],isCur=cur&&cur.ti===e.i,isBest=finishedAll&&e.t===R.best;
+      let cls=d===0?"wait":d<S.cv?"part":"done",txt=d===0?`#${e.i+1}`:d<S.cv?`${d} of ${S.cv}`:fx(e.t.mean);
+      html+=`<td class="${cls}${isCur?" cur":""}${isBest?" best":""}" title="${code(e.t)}">${txt}</td>`}
+    html+=`</tr>`});
+  $("board").innerHTML=html+`</tbody>`;
+  // current step
+  const sb=$("stepbox");
+  if(P.fin){const b=R.best;sb.innerHTML=`<h2>Pick the winner and retrain</h2><p>Highest average: <b>${code(b)}</b> at <b>${fx(b.mean)}</b>. That's <code>best_params_</code> and <code>best_score_</code>.</p><p>That combination is rebuilt on all 120 patients: <code>best_estimator_</code>. Then it is tested <b>once</b> on the 40 locked patients. See below.</p>`}
+  else if(!cur&&P.intro===0){sb.innerHTML=`<h2>Step 0: all the data</h2><p>160 real patients, each with glucose, BMI, age and blood pressure, and the answer: diabetes or not.</p><p>Before any searching, the data gets split twice. Press <b>Step ▶</b>.</p>`}
+  else if(!cur&&P.intro===1){sb.innerHTML=`<h2>Step 1: lock away the test patients</h2><p>40 patients go into a locked box: <code>train_test_split</code>. Nothing in the search will ever look at them. They come out once, at the very end, for the final test.</p><p>The other 120 are the training data, <code>X_train</code> and <code>y_train</code>.</p>`}
+  else if(!cur){sb.innerHTML=`<h2>Step 2: cut the training data into ${S.cv} slices</h2><p>The 120 patients are cut into ${S.cv} slices (<code>cv=${S.cv}</code>), with about the same mix of diabetes in each. <b>These slices stay the same for every combination</b>, so every square on the board takes the same test.</p><p>${S.grid?`Grid search will try <b>all ${nC}</b> squares on the board.`:nT===nC?`The board only has ${nC} squares, so random search tries all of them, in a random order (seed ${S.seed}).`:`Random search picked <b>${nT}</b> of the ${nC} squares at random (seed ${S.seed}). They're numbered in the order they'll be tried.`}</p><p>Press <b>Step ▶</b> to start the first round.</p>`}
+  else{const t=R.trials[cur.ti],sp=t.splits[cur.f],others=Array.from({length:S.cv},(_,f)=>f).filter(f=>f!==cur.f).map(f=>f+1);
+    const chips=t.splits.map((o,f)=>f<=cur.f?`<span class="chip${f===cur.f?" on":""}">split${f}: ${fx(o.right/o.n)}</span>`:`<span class="chip">split${f}: …</span>`).join("");
+    const doneAll=cur.f===S.cv-1;
+    sb.innerHTML=`<h2>Combination ${cur.ti+1} of ${nT}: ${plain(t)}</h2><p>Round ${cur.f+1} of ${S.cv}: slices ${others.join(", ")} are combined into one training group of ${sp.fitN} patients. A brand-new ${t.p.n_estimators}-tree forest is built on that group, then checked on slice ${cur.f+1} (${sp.n} patients it never saw): <b>${sp.right} of ${sp.n} right = ${fx(sp.right/sp.n)}</b>. Then that forest is thrown away; only its score is kept.</p><div class="chips">${chips}</div>${doneAll?`<p>Average of the ${S.cv} rounds: <b>${fx(t.mean)}</b>. That's this combination's <code>mean_test_score</code>.</p>`:""}`}
+  // results table
+  const shown=R.trials.map((t,i)=>({t,i})).filter(o=>P.done[o.i]>0);
+  const rows=finishedAll?shown.slice().sort((a,b)=>a.t.rank-b.t.rank||a.i-b.i):shown;
+  const head=`<thead><tr><th>rank_test_score</th><th>param_${B.row}</th>${B.col==="none"?"":`<th>param_${B.col}</th>`}${Array.from({length:S.cv},(_,f)=>`<th>split${f}_test_score</th>`).join("")}<th>mean_test_score</th></tr></thead>`;
+  $("res").innerHTML=head+`<tbody>${rows.map(({t,i})=>{const d=P.done[i];return `<tr class="${finishedAll&&t.rank===1?"top":""}${cur&&cur.ti===i?" cur":""}"><td>${finishedAll?t.rank:""}</td><td>${t.r}</td>${B.col==="none"?"":`<td>${t.c}</td>`}${t.splits.map((o,f)=>`<td>${f<d?fx(o.right/o.n):""}</td>`).join("")}<td>${d===S.cv?fx(t.mean):""}</td></tr>`}).join("")||`<tr><td colspan="${S.cv+(B.col==="none"?3:4)}" style="text-align:left">Nothing yet. Press Step.</td></tr>`}</tbody>`;
+  // final
+  const fin=$("final");
+  if(!P.fin){fin.innerHTML="";return}
+  const b=R.best,right=b.test;
+  const byTest=R.trials.slice().sort((a,c)=>c.test-a.test||c.mean-a.mean)[0];
+  fin.innerHTML=`<div><h2>The final test, done once</h2><p>Settings chosen by the search: <b>${code(b)}</b></p><p class="big">${right} of 40 right = ${fx(right/40)}</p><p>Validation average was ${fx(b.mean)}. The test score is the honest number to report, because these 40 patients played no part in choosing.</p></div>
+  <div class="peek"><h2>What if we peeked?</h2>${peek?`<p>If we had tested every combination on the 40 locked patients and kept the best, we'd pick <b>${plain(byTest)}</b> with <b>${byTest.test} of 40</b>.${byTest===b?" Here that happens to be the same combination the search chose.":""}</p><p>That number looks ${byTest.test>right?"better":"just as good"}, but it can't be trusted: we used the test patients to choose, so they are no longer new to the model. It's the same rule as the monkey cards and Tuning a Tree by Hand.</p>`:`<p>Cheating would mean choosing the settings by their score on the 40 test patients instead of on validation.</p><button type="button" id="peekBtn">Show me the peek</button>`}</div>`;
+  if(!peek)$("peekBtn").onclick=()=>{peek=true;render()};
+}
+function stop(){if(timer){clearInterval(timer);timer=null}}
+$("step").onclick=()=>{stop();if(pos<R.events.length){pos++;render()}};
+$("back").onclick=()=>{stop();if(pos>0){pos--;render()}};
+$("all").onclick=()=>{stop();pos=R.events.length;render()};
+$("restart").onclick=()=>{stop();pos=0;peek=false;render()};
+$("combo").onclick=()=>{stop();if(pos>=R.events.length)return;while(R.events[pos]&&R.events[pos].intro)pos++;const e=R.events[pos];if(e.final){pos++;render();return}
+  let i=pos;while(i<R.events.length&&!R.events[i].final&&R.events[i].ti===e.ti)i++;pos=i;render()};
+$("play").onclick=()=>{if(timer){stop();render();return}timer=setInterval(()=>{if(pos>=R.events.length){stop();render();return}pos++;render()},900);render()};
+["nIter","cv","grid","seed"].forEach(id=>$(id).addEventListener("change",rebuild));
+$("rowKey").addEventListener("change",e=>{BOARD.row=e.target.value;cfgUI();rebuild()});
+$("colKey").addEventListener("change",e=>{BOARD.col=e.target.value;cfgUI();rebuild()});
+for(const id of ["rowVals","colVals"])$(id).addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(!b)return;
+  const k=b.dataset.k,v=b.dataset.v==="None"?"None":+b.dataset.v;
+  if(ON[k].has(v)){if(ON[k].size===1)return;ON[k].delete(v)}else ON[k].add(v);
+  cfgUI();rebuild()});
+cfgUI();
+rebuild();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday classroom tool: calm, exact, readable from the back of the room
+   IDEA a clinic's patient cards on a table, with a forest of flowcharts growing beside them
+   PICTURE the tree being built, drawn large, next to the cards it was built from
+   COLOUR white / night green ground, forest green lead, coral = diabetes, blue = no diabetes
+   TYPE Manrope 800 titles + Manrope text
+   LAYOUT laptop: cards left, tree + decision right, forest strip and vote below; phone: stacked */
+:root{color-scheme:light dark;--right:light-dark(#1d6a44,#3fa871);--wrong:light-dark(#8a1c1c,#c0392b);--bg:light-dark(#ffffff,#0e1511);--ink:light-dark(#13201a,#e6efe9);--soft:light-dark(#5d6d64,#9fb2a6);--line:light-dark(#d7e0da,#2a3a31);--panel:light-dark(#f3f7f4,#152019);--forest:light-dark(#1d6a44,#62c48f);--dia:light-dark(#cf3f37,#ff7a6d);--no:light-dark(#2459c4,#7fa8ff);--pick:light-dark(#fff3c4,#3b3413)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:20px max(4vw,16px)}
+header.band{background:var(--forest);color:#fff;padding-block:18px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800}
+header p{margin:6px 0 0;max-width:70ch}
+h2{font-size:20px;margin:0 0 8px;font-weight:800}
+.controls{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;background:var(--panel);border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
+.ctl b{color:var(--ink);font-size:15px}
+.ctl small{font-size:13px;font-family:ui-monospace,Menlo,monospace;color:var(--soft);margin-top:-4px}
+select,input[type=number]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}
+input[type=number]{width:6.5em}
+.tog{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:15px;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--forest)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--forest);border-color:var(--forest);color:#fff}
+button:hover{border-color:var(--forest)}
+button:focus-visible,select:focus-visible,input:focus-visible,.card:focus-visible{outline:3px solid var(--forest);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.status{font-size:15px;color:var(--soft);padding-top:0}
+.status b{color:var(--ink)}
+.main-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;padding-top:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.card{position:relative;border:1px solid var(--line);border-left:6px solid var(--c);border-radius:8px;padding:6px 8px;font-size:13px;line-height:1.35;background:var(--bg);transition:opacity .3s,transform .3s}
+.card .id{font-weight:800;font-size:14px}
+.card .lab{color:var(--c);font-weight:600}
+.card .v{display:grid;grid-template-columns:auto auto;gap:0 8px;color:var(--soft)}
+.card .v span:nth-child(even){color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.card.out{opacity:.3}
+.card.here{box-shadow:0 0 0 3px var(--forest)}
+.badge{position:absolute;top:4px;right:6px;font-weight:800;font-size:14px;color:var(--forest)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--soft);margin:8px 0 0}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);margin-right:5px;vertical-align:-1px}
+.scroll{overflow-x:auto}
+.treebox{border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+#tree{display:block;width:100%;min-width:600px;height:320px}
+#tree text{font-family:Manrope,system-ui,sans-serif}
+.decision{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.decision p{margin:4px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{border-radius:999px;padding:3px 10px;font-size:14px;border:1px solid var(--line)}
+.chip.on{background:var(--forest);border-color:var(--forest);color:#fff;font-weight:600}
+.chip.offc{color:var(--soft);text-decoration:line-through}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:6px 0}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--soft);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.picked td{background:var(--pick);font-weight:600}
+.forest{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tcard{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);text-align:left;font-weight:400;min-height:0}
+.tcard.cur{box-shadow:0 0 0 3px var(--forest)}
+.tcard.wait{opacity:.45}
+.tcard b{display:block;font-size:15px}
+.tcard small{display:block;color:var(--soft);font-size:13px}
+.vote-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.pick-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pick-row button{min-width:52px;border-left:5px solid var(--c)}
+.pick-row button.sel{background:var(--panel);box-shadow:0 0 0 2px var(--forest)}
+.inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.inputs label{display:flex;flex-direction:column;font-size:14px;color:var(--soft)}
+.inputs input{width:100%}
+.truth{margin-top:12px;border:2px solid var(--c,var(--line));border-radius:10px;padding:8px 12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px}
+.truth span{font-size:14px;color:var(--soft)}
+.truth b{font-size:18px;color:var(--c,var(--ink))}
+.mark{display:inline-block;margin-left:10px;padding:2px 10px;border-radius:999px;font-size:15px;font-weight:800;color:#fff;background:var(--m);vertical-align:2px}
+.votes li .ok{width:1.6em;text-align:center;font-weight:800;color:var(--m)}
+.votes{list-style:none;padding:0;margin:0}
+.votes li{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line);font-size:15px}
+.votes li .who{font-weight:800;white-space:nowrap}
+.votes li .path{color:var(--soft);font-size:14px;flex:1}
+.votes li .res{color:var(--c);font-weight:800;white-space:nowrap}
+.tally{display:flex;height:34px;border-radius:8px;overflow:hidden;margin:10px 0 4px;border:1px solid var(--line)}
+.tally div{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:14px;background:var(--c);transition:width .4s}
+.verdict{font-size:18px;font-weight:800;margin:6px 0}
+.scores td,.scores th{text-align:right}
+.scores td:first-child,.scores th:first-child{text-align:left}
+.note{font-size:14px;color:var(--soft)}
+@media(max-width:860px){.main-grid,.vote-grid{grid-template-columns:minmax(0,1fr)}.btns{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.card,.tally div{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Forest Builder</h1>
+  <p>20 real patients from the diabetes data, 4 columns each. Step through a random forest as it builds each tree, then let the trees vote on new patients.</p>
+</header>
+
+<section class="band controls" aria-label="Forest settings">
+  <label class="ctl" for="nTrees"><b>Trees</b><small>n_estimators</small>
+    <select id="nTrees"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option><option>6</option><option>7</option><option>9</option></select></label>
+  <label class="ctl" for="kCols"><b>Columns per question</b><small>max_features</small>
+    <select id="kCols"><option>1</option><option selected>2</option><option>3</option><option value="4">4 (all)</option></select></label>
+  <label class="ctl" for="minLeaf"><b>Fewest patients per leaf</b><small>min_samples_leaf</small>
+    <select id="minLeaf"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option></select></label>
+  <label class="ctl" for="boot"><b>Random sample of patients</b><small>bootstrap</small><span class="tog"><input type="checkbox" id="boot" checked> on</span></label>
+  <label class="ctl" for="seed"><b>Seed</b><input type="number" id="seed" value="6" min="1" max="9999"></label>
+  <div class="btns">
+    <button id="back" type="button">◀ Back</button>
+    <button id="step" type="button" class="main">Step ▶</button>
+    <button id="play" type="button">Play</button>
+    <button id="all" type="button">Build all</button>
+    <button id="restart" type="button">Restart</button>
+  </div>
+</section>
+
+<p class="band status" id="status" aria-live="polite"></p>
+
+<section class="band main-grid" style="padding-top:0">
+  <div>
+    <h2 id="cardsTitle">Patients</h2>
+    <div class="cards" id="cards"></div>
+    <div class="legend">
+      <span><span class="dot" style="--c:var(--dia)"></span>Diabetes</span>
+      <span><span class="dot" style="--c:var(--no)"></span>No diabetes</span>
+      <span><b style="color:var(--forest)">×2</b> drawn twice</span>
+      <span>Faded: left out of this tree</span>
+    </div>
+  </div>
+  <div>
+    <h2 id="treeTitle">Tree</h2>
+    <div class="treebox scroll"><svg id="tree" role="img" aria-label="The tree being built"></svg></div>
+    <div class="decision" id="decision"></div>
+  </div>
+</section>
+
+<section class="band">
+  <h2>The forest</h2>
+  <div class="forest" id="forest"></div>
+</section>
+
+<section class="band vote-grid">
+  <div>
+    <h2>Vote on a new patient</h2>
+    <p class="note" style="margin-top:0">These 10 patients were not used to build any tree. Pick one, or change the numbers to make your own.</p>
+    <div class="pick-row" id="picks"></div>
+    <div class="inputs">
+      <label for="in0">Glucose<input type="number" id="in0"></label>
+      <label for="in1">BMI<input type="number" id="in1" step="0.1"></label>
+      <label for="in2">Age<input type="number" id="in2"></label>
+      <label for="in3">Blood pressure<input type="number" id="in3"></label>
+    </div>
+    <div class="truth" id="truth"></div>
+    <p class="verdict" id="verdict"></p>
+    <div class="tally" id="tally"></div>
+    <p class="note" id="actual"></p>
+  </div>
+  <div>
+    <h2>How each tree voted</h2>
+    <ul class="votes" id="votes"></ul>
+    <h2 style="margin-top:18px">Score on all 10 new patients</h2>
+    <div class="scroll"><table class="scores" id="scores"></table></div>
+  </div>
+</section>
+<p class="band note">Data: 30 real patients from the Pima diabetes data used in class (20 to build, 10 to test), picked so the example is clear. With only 10 test patients, scores swing a lot from one seed to the next. Gini is the "messiness" score: 0 means every patient in a group has the same answer. As in scikit-learn, the leaf-size rule counts different patients, so a patient drawn twice counts once. Next: <a href="search-builder.html">Search Builder</a> uses these same settings to compare whole forests.</p>
+
+<script>
+{
+const COLS = ["glucose", "bmi", "age", "bp"];
+const NAMES = {glucose: "glucose", bmi: "BMI", age: "age", bp: "blood pressure"};
+const SHORT = ["glucose", "BMI", "age", "BP"];
+const TRAIN = [[150,34.7,42,66,0],[138,33.2,35,76,0],[133,27,36,68,0],[115,38.1,28,66,0],[91,29.2,21,64,0],[90,38.2,27,68,1],[102,34.5,24,78,0],[102,45.5,23,86,1],[73,23,21,50,0],[79,43.5,23,60,0],[96,33.6,43,74,0],[134,46.2,46,80,1],[144,38.5,37,82,1],[144,31.6,25,58,1],[145,37.9,40,80,1],[68,25,25,70,0],[164,32.8,45,78,1],[88,32,29,78,0],[128,43.3,31,78,1],[72,31.6,38,78,0]];
+const TEST = [[83,36.8,24,65,0],[92,25.9,31,62,0],[187,43.6,53,76,1],[162,53.2,25,76,1],[154,32.8,23,62,0],[128,36.5,37,88,1],[114,32.8,42,66,1],[88,35.3,48,74,0],[125,24.7,21,68,0],[79,32,22,75,0]];
+
+/* ---------- forest logic (pure) ---------- */
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
+function counts(idx){let c=[0,0];for(const i of idx)c[TRAIN[i][4]]++;return c}
+function uniq(idx){return new Set(idx).size}
+function gini(c){const n=c[0]+c[1];if(!n)return 0;const p=c[1]/n;return 1-p*p-(1-p)*(1-p)}
+function bestSplit(idx,col,m){
+  // sort the cards by this column, then sweep left to right, trying a cut between each pair of different values
+  const rows=idx.map(i=>[TRAIN[i][col],TRAIN[i][4],i]).sort((a,b)=>a[0]-b[0]);
+  const n=rows.length,tot=counts(idx),U=uniq(idx),seen=new Set();let L=[0,0],uL=0,best=null;
+  for(let j=0;j<n-1;j++){
+    L[rows[j][1]]++;if(!seen.has(rows[j][2])){seen.add(rows[j][2]);uL++}
+    if(rows[j][0]===rows[j+1][0])continue;
+    if(uL<m||U-uL<m)continue;
+    const R=[tot[0]-L[0],tot[1]-L[1]],nl=L[0]+L[1];
+    const g=(nl*gini(L)+(n-nl)*gini(R))/n,thr=Math.round((rows[j][0]+rows[j+1][0])/2*100)/100;
+    if(!best||g<best.g-1e-12)best={col,thr,g};
+  }
+  return best;
+}
+function buildForest(s){
+  const r=rng(s.seed),trees=[],events=[];
+  for(let t=0;t<s.trees;t++){
+    const n=TRAIN.length,draw=new Array(n).fill(0),idx=[];
+    for(let i=0;i<n;i++){const k=s.boot?Math.floor(r()*n):i;draw[k]++;idx.push(k)}
+    const tree={draw,nodes:[]};trees.push(tree);
+    events.push({t,type:"sample"});
+    const queue=[{idx,depth:0}];
+    while(queue.length){
+      const nd=queue.shift();nd.id=tree.nodes.length;tree.nodes.push(nd);
+      nd.c=counts(nd.idx);nd.gini=gini(nd.c);nd.u=uniq(nd.idx);
+      const order=COLS.map((_,i)=>i);
+      for(let i=order.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+      nd.drawn=order.slice(0,s.k);
+      if(nd.c[0]===0||nd.c[1]===0){nd.leaf="Everyone here has the same answer, so this group stops."}
+      else if(nd.u<2*s.leaf){nd.leaf=`Splitting would leave fewer than ${s.leaf} different patient${s.leaf>1?"s":""} on one side, so this group stops.`}
+      else{
+        nd.results=nd.drawn.map(c=>bestSplit(nd.idx,c,s.leaf));
+        const ok=nd.results.filter(Boolean);
+        if(!ok.length){nd.leaf=`None of the drawn columns can split this group and keep at least ${s.leaf} different patient${s.leaf>1?"s":""} on each side, so it stops.`}
+        else{
+          nd.q=ok.reduce((a,b)=>(b.g<a.g-1e-12||(Math.abs(b.g-a.g)<=1e-12&&b.col<a.col))?b:a);
+          const L=nd.idx.filter(i=>TRAIN[i][nd.q.col]<=nd.q.thr),R=nd.idx.filter(i=>TRAIN[i][nd.q.col]>nd.q.thr);
+          nd.kids=[{idx:L,depth:nd.depth+1,side:"True"},{idx:R,depth:nd.depth+1,side:"False"}];
+          queue.push(...nd.kids);
+        }
+      }
+      if(nd.leaf)nd.pred=nd.c[1]>nd.c[0]?1:0;
+      events.push({t,type:"node",node:nd});
+    }
+    // layout: leaves in left-to-right order, parents centred over children
+    let k=0;const place=nd=>{if(nd.leaf){nd.lx=k++;return nd.lx}const a=place(nd.kids[0]),b=place(nd.kids[1]);nd.lx=(a+b)/2;return nd.lx};
+    place(tree.nodes[0]);tree.leaves=k;tree.depth=Math.max(...tree.nodes.map(n=>n.depth));
+  }
+  return {trees,events};
+}
+function treePredict(tree,x){
+  let nd=tree.nodes[0];const path=[];
+  while(!nd.leaf){const yes=x[nd.q.col]<=nd.q.thr;path.push(`${NAMES[COLS[nd.q.col]]} ≤ ${nd.q.thr} ${yes?"True":"False"}`);nd=nd.kids[yes?0:1]}
+  return {pred:nd.pred,prob:nd.c[1]/(nd.c[0]+nd.c[1]),path};
+}
+function forestPredict(trees,x){
+  const v=trees.map(t=>treePredict(t,x));
+  const yes=v.filter(o=>o.pred===1).length,no=v.length-yes;
+  let pred=yes>no?1:0,tie=false;
+  if(yes===no){tie=true;pred=v.reduce((a,o)=>a+o.prob,0)/v.length>0.5?1:0}
+  return {v,yes,no,pred,tie};
+}
+window.__forest={buildForest,treePredict,forestPredict,TRAIN,TEST};
+
+/* ---------- page ---------- */
+const $=id=>document.getElementById(id);
+const LAB=["No diabetes","Diabetes"],CV=["var(--no)","var(--dia)"];
+let S,F,pos=0,timer=null,sel=0,view=null;
+function settings(){const sd=Math.max(1,Math.min(9999,parseInt($("seed").value)||1));return{trees:+$("nTrees").value,k:+$("kCols").value,leaf:+$("minLeaf").value,boot:$("boot").checked,seed:sd}}
+function rebuild(){stop();S=settings();F=buildForest(S);pos=1;view=null;render()}
+function state(){
+  // which tree is on screen, and which nodes of each tree are revealed
+  const shown=F.trees.map(()=>new Set());let sampled=new Set(),cur=0,last=null;
+  for(let i=0;i<pos;i++){const e=F.events[i];cur=e.t;last=e;if(e.type==="sample")sampled.add(e.t);else shown[e.t].add(e.node.id)}
+  const done=F.trees.map((t,i)=>shown[i].size===t.nodes.length);
+  return {shown,sampled,cur,last,done};
+}
+function cardHTML(p,i,draw,here,test){
+  const c=CV[p[4]],b=draw>1?`<span class="badge">×${draw}</span>`:"";
+  return `<div class="card${draw===0?" out":""}${here?" here":""}" style="--c:${c}">${b}<div class="id">${test?"T":"P"}${i+1}</div><div class="lab">${LAB[p[4]]}</div><div class="v"><span>glucose</span><span>${p[0]}</span><span>BMI</span><span>${p[1]}</span><span>age</span><span>${p[2]}</span><span>BP</span><span>${p[3]}</span></div></div>`;
+}
+function drawTree(tree,shown,lastNode){
+  const s=$("tree"),slot=92,rowH=78,bh=54,top=14;
+  s.style.minWidth=Math.max(600,tree.leaves*slot)+"px";s.style.height=(top+tree.depth*rowH+bh+12)+"px";
+  const W=s.clientWidth||Math.max(600,tree.leaves*slot),H=s.clientHeight||300,sw=W/tree.leaves,bw=Math.min(150,sw-10);
+  const X=n=>(n.lx+.5)*sw,Y=n=>top+n.depth*rowH;
+  let out="";
+  for(const n of tree.nodes){if(!shown.has(n.id)||!n.kids)continue;
+    for(const k of n.kids){if(!shown.has(k.id))continue;
+      const x1=X(n),y1=Y(n)+bh,x2=X(k),y2=Y(k);
+      out+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--soft)" stroke-width="1.5"/>`;
+      out+=`<text x="${(x1+x2)/2+(k.side==="True"?-6:6)}" y="${(y1+y2)/2+4}" text-anchor="${k.side==="True"?"end":"start"}" font-size="12" fill="var(--soft)" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">${k.side}</text>`;}}
+  for(const n of tree.nodes){if(!shown.has(n.id))continue;
+    const x=X(n)-bw/2,y=Y(n),isLast=lastNode===n;
+    const fill=n.leaf?CV[n.pred]:"var(--bg)",tc=n.leaf?"#fff":"var(--ink)";
+    const narrow=bw<100,l1=n.leaf?(narrow?(n.pred?"Diabetes":"No"):LAB[n.pred]):SHORT[n.q.col],l2=n.leaf?"":`≤ ${n.q.thr}`;
+    out+=`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="8" fill="${fill}" stroke="${isLast?"var(--forest)":"var(--line)"}" stroke-width="${isLast?3:1}"/>`;
+    out+=`<text x="${X(n)}" y="${y+18}" text-anchor="middle" font-size="13" font-weight="800" fill="${tc}">${l1}</text>`;
+    if(l2)out+=`<text x="${X(n)}" y="${y+33}" text-anchor="middle" font-size="13" fill="${tc}">${l2}</text>`;
+    out+=`<text x="${X(n)}" y="${y+(l2?48:38)}" text-anchor="middle" font-size="12" fill="${tc}" opacity=".9">${n.c[1]} D · ${n.c[0]} N</text>`;
+  }
+  if(!shown.size)out=`<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="15" fill="var(--soft)">Press Step to start this tree.</text>`;
+  s.innerHTML=out;
+}
+function decisionHTML(e,st){
+  if(!e)return "";
+  if(e.type==="sample"){
+    const d=F.trees[e.t].draw,used=d.filter(x=>x>0).length,twice=d.filter(x=>x>1).length;
+    return S.boot?`<h2>Tree ${e.t+1}: draw a random sample</h2><p>The tree draws 20 patients at random, <b>with replacement</b>, so the same patient can be drawn more than once.</p><p>This tree got <b>${used}</b> different patients. <b>${twice}</b> were drawn more than once, and <b>${20-used}</b> were left out.</p>`
+      :`<h2>Tree ${e.t+1}: use every patient</h2><p>Random sampling is off, so this tree gets all 20 patients, exactly once each.</p>`;
+  }
+  const n=e.node,head=`<h2>Tree ${e.t+1}: ${n.depth===0?"the first question":"a group at depth "+n.depth}</h2><p>This group has <b>${n.idx.length}</b> cards${n.u<n.idx.length?` (<b>${n.u}</b> different patients, some drawn twice)`:""}: ${n.c[1]} diabetes, ${n.c[0]} no diabetes (gini ${n.gini.toFixed(2)}).</p>`;
+  if(n.leaf&&!n.results)return head+`<p><b>${n.leaf}</b> It predicts <b style="color:${CV[n.pred]}">${LAB[n.pred]}</b>.</p>`;
+  const chips=COLS.map((c,i)=>`<span class="chip ${n.drawn.includes(i)?"on":"offc"}">${NAMES[c]}</span>`).join("");
+  let rows=n.results.map((r,i)=>{const c=n.drawn[i];if(!r)return `<tr><td>${NAMES[COLS[c]]}</td><td colspan="2">no split possible</td></tr>`;
+    return `<tr class="${n.q&&n.q===r?"picked":""}"><td>${NAMES[COLS[c]]}</td><td>${NAMES[COLS[c]]} ≤ ${r.thr}</td><td class="n">${r.g.toFixed(3)}</td></tr>`}).join("");
+  let tail;
+  if(n.q){const[L,R]=n.kids;tail=`<p>Lowest gini wins: <b>${NAMES[COLS[n.q.col]]} ≤ ${n.q.thr}</b>. True side: ${L.idx.length} cards (${counts(L.idx)[1]} D). False side: ${R.idx.length} cards (${counts(R.idx)[1]} D).</p>`}
+  else tail=`<p><b>${n.leaf}</b> It predicts <b style="color:${CV[n.pred]}">${LAB[n.pred]}</b>.</p>`;
+  return head+`<p>Columns drawn at random for this question (${S.k} of 4):</p><div class="chips">${chips}</div><table><thead><tr><th>Column</th><th>Best question using it (at least ${S.leaf} per side)</th><th class="n">Gini after</th></tr></thead><tbody>${rows}</tbody></table>`+tail;
+}
+function render(){
+  const st=state(),t=view!==null?view:st.cur,tree=F.trees[t],lastNode=view===null&&st.last&&st.last.type==="node"?st.last.node:null;
+  const draw=st.sampled.has(t)?tree.draw:new Array(20).fill(1);
+  const hereSet=new Set(lastNode?lastNode.idx:[]);
+  $("cardsTitle").textContent=st.sampled.has(t)?`Patients in tree ${t+1}'s sample`:"Patients";
+  $("cards").innerHTML=TRAIN.map((p,i)=>cardHTML(p,i,draw[i],hereSet.has(i),false)).join("");
+  $("treeTitle").textContent=`Tree ${t+1} of ${S.trees}`;
+  drawTree(tree,st.shown[t],lastNode);
+  $("decision").innerHTML=view!==null?`<h2>Tree ${t+1}, finished</h2><p>You are looking back at a finished tree. Press Step or Back to return to the build.</p>`:decisionHTML(st.last,st);
+  const total=F.events.length;
+  $("status").innerHTML=pos>=total?`<b>Forest complete.</b> ${S.trees} trees, ${S.k} of 4 columns per question, at least ${S.leaf} patient${S.leaf>1?"s":""} per leaf, random sample ${S.boot?"on":"off"}, seed ${S.seed}.`:`Step <b>${pos}</b> of ${total}. Building tree ${t+1}.`;
+  $("back").disabled=pos<=1;$("step").disabled=pos>=total;$("all").disabled=pos>=total;
+  $("play").textContent=timer?"Pause":"Play";
+  $("forest").innerHTML=F.trees.map((tr,i)=>{
+    const done=st.done[i],r=tr.nodes[0];
+    const q=done?(r.leaf?`Always says ${LAB[r.pred]}`:`First asks: ${NAMES[COLS[r.q.col]]} ≤ ${r.q.thr}`):"Not built yet";
+    const used=tr.draw.filter(x=>x>0).length;
+    const sc=done?TEST.filter(p=>treePredict(tr,p).pred===p[4]).length:null;
+    return `<button type="button" class="tcard${i===t?" cur":""}${done?"":" wait"}" data-t="${i}"><b>Tree ${i+1}</b><small>${q}</small><small>${st.sampled.has(i)?used+" different patients":"&nbsp;"}</small><small>${done?`Test score ${sc}/10`:"&nbsp;"}</small></button>`}).join("");
+  renderVote(st);
+}
+function readInputs(){return [0,1,2,3].map(i=>parseFloat($("in"+i).value)||0)}
+function setInputs(p){[0,1,2,3].forEach(i=>$("in"+i).value=p[i])}
+function renderVote(st){
+  $("picks").innerHTML=TEST.map((p,i)=>`<button type="button" class="${i===sel?"sel":""}" style="--c:${CV[p[4]]}" data-p="${i}">T${i+1}</button>`).join("");
+  const ready=F.trees.filter((_,i)=>st.done[i]);
+  if(!ready.length){$("verdict").textContent="Finish at least one tree to vote.";$("tally").innerHTML="";$("votes").innerHTML="";$("scores").innerHTML="";$("actual").textContent="";return}
+  const x=readInputs(),fp=forestPredict(ready,x);
+  const base=TEST[sel],edited=x.some((v,i)=>v!==base[i]),truth=base[4];
+  const mark=ok=>`<span class="mark" style="--m:var(${ok?"--right":"--wrong"})">${ok?"✓ Correct":"✗ Wrong"}</span>`;
+  $("truth").style.setProperty("--c",edited?"var(--line)":CV[truth]);
+  $("truth").innerHTML=edited?`<span>Actual diabetes status</span><b style="color:var(--soft);font-size:16px">Made-up patient: no real answer</b>`:`<span>T${sel+1}'s actual diabetes status (the answer, not used to predict)</span><b>${LAB[truth]}</b>`;
+  $("verdict").innerHTML=`Forest says: <span style="color:${CV[fp.pred]}">${LAB[fp.pred]}</span>${edited?"":mark(fp.pred===truth)}${fp.tie?" <span class=\"note\">(tie, broken by averaging the leaves)</span>":""}`;
+  $("tally").innerHTML=`<div style="--c:var(--dia);width:${fp.yes/ready.length*100}%">${fp.yes?fp.yes+" D":""}</div><div style="--c:var(--no);width:${fp.no/ready.length*100}%">${fp.no?fp.no+" N":""}</div>`;
+  $("actual").textContent=edited?"You changed the numbers, so there's nothing to check the forest against.":`${fp.yes} tree${fp.yes===1?"":"s"} voted diabetes and ${fp.no} voted no diabetes.`;
+  $("votes").innerHTML=fp.v.map((o,i)=>{const ti=F.trees.indexOf(ready[i]);const ok=o.pred===truth;return `<li><span class="who">Tree ${ti+1}</span><span class="path">${o.path.length?o.path.join(" → "):"no questions"}</span><span class="res" style="--c:${CV[o.pred]}">${LAB[o.pred]}</span>${edited?"":`<span class="ok" style="--m:var(${ok?"--right":"--wrong"})" aria-label="${ok?"correct":"wrong"}">${ok?"✓":"✗"}</span>`}</li>`}).join("");
+  const rows=ready.map(tr=>{const ti=F.trees.indexOf(tr);return `<tr><td>Tree ${ti+1}</td><td>${TEST.filter(p=>treePredict(tr,p).pred===p[4]).length}/10</td></tr>`}).join("");
+  const fs=TEST.filter(p=>forestPredict(ready,p).pred===p[4]).length;
+  $("scores").innerHTML=`<thead><tr><th>Model</th><th>Correct</th></tr></thead><tbody>${rows}<tr class="picked"><td>Whole forest (${ready.length} trees)</td><td>${fs}/10</td></tr></tbody>`;
+}
+function stop(){if(timer){clearInterval(timer);timer=null}}
+$("step").onclick=()=>{stop();view=null;if(pos<F.events.length){pos++;render()}};
+$("back").onclick=()=>{stop();view=null;if(pos>1){pos--;render()}};
+$("all").onclick=()=>{stop();view=null;pos=F.events.length;render()};
+$("restart").onclick=()=>{stop();view=null;pos=1;render()};
+$("play").onclick=()=>{view=null;if(timer){stop();render();return}timer=setInterval(()=>{if(pos>=F.events.length){stop();render();return}pos++;render()},1300);render()};
+["nTrees","kCols","minLeaf","boot","seed"].forEach(id=>$(id).addEventListener("change",rebuild));
+$("forest").addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(!b)return;stop();
+  const t=+b.dataset.t;let last=0;F.events.forEach((ev,i)=>{if(ev.t===t)last=i+1});
+  if(last>pos){pos=last;view=null}else{view=t}
+  render()});
+$("picks").addEventListener("click",e=>{const b=e.target.closest("[data-p]");if(!b)return;sel=+b.dataset.p;setInputs(TEST[sel]);renderVote(state())});
+[0,1,2,3].forEach(i=>$("in"+i).addEventListener("input",()=>renderVote(state())));
+setInputs(TEST[0]);
+const ro=new ResizeObserver(()=>{if(F)render()});ro.observe($("tree"));
+rebuild();
+}
+</script>
+</body>
+</html>
