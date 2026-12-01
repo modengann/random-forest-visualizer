@@ -50,6 +50,11 @@ button:disabled{opacity:.45;cursor:default}
 .card .v span:nth-child(even){color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
 .card.out{opacity:.3}
 .card.here{box-shadow:0 0 0 3px var(--forest)}
+.card.pick{box-shadow:0 0 0 4px var(--forest);transform:translateY(-3px)}
+.tray{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.tray span{border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px;font-variant-numeric:tabular-nums}
+.tray span.rep{background:var(--forest);border-color:var(--forest);color:#fff;font-weight:700}
+.tray span.now{outline:2px solid var(--ink)}
 .badge{position:absolute;top:4px;right:6px;font-weight:800;font-size:14px;color:var(--forest)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--soft);margin:8px 0 0}
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);margin-right:5px;vertical-align:-1px}
@@ -115,6 +120,7 @@ tr.picked td{background:var(--pick);font-weight:600}
   <label class="ctl" for="minLeaf"><b>Fewest patients per leaf</b><small>min_samples_leaf</small>
     <select id="minLeaf"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>8</option></select></label>
   <label class="ctl" for="boot"><b>Random sample of patients</b><small>bootstrap</small><span class="tog"><input type="checkbox" id="boot" checked> on</span></label>
+  <label class="ctl" for="showDraws"><b>Show the draws</b><small>slow down the sampling</small><span class="tog"><input type="checkbox" id="showDraws" checked> on</span></label>
   <label class="ctl" for="seed"><b>Seed</b><input type="number" id="seed" value="6" min="1" max="9999"></label>
   <div class="btns">
     <button id="back" type="button">◀ Back</button>
@@ -207,7 +213,7 @@ function buildForest(s){
   for(let t=0;t<s.trees;t++){
     const n=TRAIN.length,draw=new Array(n).fill(0),idx=[];
     for(let i=0;i<n;i++){const k=s.boot?Math.floor(r()*n):i;draw[k]++;idx.push(k)}
-    const tree={draw,nodes:[]};trees.push(tree);
+    const tree={draw,seq:idx.slice(),nodes:[]};trees.push(tree);
     events.push({t,type:"sample"});
     const queue=[{idx,depth:0}];
     while(queue.length){
@@ -255,9 +261,12 @@ window.__forest={buildForest,treePredict,forestPredict,TRAIN,TEST};
 /* ---------- page ---------- */
 const $=id=>document.getElementById(id);
 const LAB=["No diabetes","Diabetes"],CV=["var(--no)","var(--dia)"];
-let S,F,pos=0,timer=null,sel=0,view=null;
+let S,F,pos=0,timer=null,sel=0,view=null,anim=null;
 function settings(){const sd=Math.max(1,Math.min(9999,parseInt($("seed").value)||1));return{trees:+$("nTrees").value,k:+$("kCols").value,leaf:+$("minLeaf").value,boot:$("boot").checked,seed:sd}}
-function rebuild(){stop();S=settings();F=buildForest(S);pos=1;view=null;render()}
+function rebuild(){stop();endAnim("cancel");S=settings();F=buildForest(S);pos=0;view=null;$("showDraws").checked=true;render()}
+function startAnim(t,force){endAnim("cancel");if(!S.boot||(!force&&!$("showDraws").checked))return;anim={t,k:0};anim.timer=setInterval(()=>{anim.k++;if(anim.k>=20){endAnim("done");return}render()},260);render()}
+function endAnim(mode){if(!anim)return;clearInterval(anim.timer);const t=anim.t;anim=null;if(t===0&&mode!=="cancel")$("showDraws").checked=false;if(mode==="done")render()}
+function trayHTML(seq,k,now){const seen=new Map();return `<div class="tray">${seq.slice(0,k).map((i,j)=>{const c=(seen.get(i)||0)+1;seen.set(i,c);return `<span class="${c>1?"rep":""}${j===now?" now":""}">P${i+1}</span>`}).join("")}</div>`}
 function state(){
   // which tree is on screen, and which nodes of each tree are revealed
   const shown=F.trees.map(()=>new Set());let sampled=new Set(),cur=0,last=null;
@@ -265,9 +274,9 @@ function state(){
   const done=F.trees.map((t,i)=>shown[i].size===t.nodes.length);
   return {shown,sampled,cur,last,done};
 }
-function cardHTML(p,i,draw,here,test){
+function cardHTML(p,i,draw,here,test,drawing,pick){
   const c=CV[p[4]],b=draw>1?`<span class="badge">×${draw}</span>`:"";
-  return `<div class="card${draw===0?" out":""}${here?" here":""}" style="--c:${c}">${b}<div class="id">${test?"T":"P"}${i+1}</div><div class="lab">${LAB[p[4]]}</div><div class="v"><span>glucose</span><span>${p[0]}</span><span>BMI</span><span>${p[1]}</span><span>age</span><span>${p[2]}</span><span>BP</span><span>${p[3]}</span></div></div>`;
+  return `<div class="card${draw===0&&!drawing?" out":""}${here?" here":""}${pick?" pick":""}" style="--c:${c}">${b}<div class="id">${test?"T":"P"}${i+1}</div><div class="lab">${LAB[p[4]]}</div><div class="v"><span>glucose</span><span>${p[0]}</span><span>BMI</span><span>${p[1]}</span><span>age</span><span>${p[2]}</span><span>BP</span><span>${p[3]}</span></div></div>`;
 }
 function drawTree(tree,shown,lastNode){
   const s=$("tree"),slot=92,rowH=78,bh=54,top=14;
@@ -296,7 +305,7 @@ function decisionHTML(e,st){
   if(!e)return "";
   if(e.type==="sample"){
     const d=F.trees[e.t].draw,used=d.filter(x=>x>0).length,twice=d.filter(x=>x>1).length;
-    return S.boot?`<h2>Tree ${e.t+1}: draw a random sample</h2><p>The tree draws 20 patients at random, <b>with replacement</b>, so the same patient can be drawn more than once.</p><p>This tree got <b>${used}</b> different patients. <b>${twice}</b> were drawn more than once, and <b>${20-used}</b> were left out.</p>`
+    return S.boot?`<h2>Tree ${e.t+1}: draw a random sample</h2><p>The tree drew 20 times at random, <b>with replacement</b>: after each draw the patient went back in the bag, so the same patient could be drawn again.</p><p>Draw order (green = drawn again):</p>${trayHTML(F.trees[e.t].seq,20,-1)}<p>This tree got <b>${used}</b> different patients. <b>${twice}</b> were drawn more than once, and <b>${20-used}</b> were never drawn.</p><p><button type="button" id="replayDraw">Watch the draws again</button></p>`
       :`<h2>Tree ${e.t+1}: use every patient</h2><p>Random sampling is off, so this tree gets all 20 patients, exactly once each.</p>`;
   }
   const n=e.node,head=`<h2>Tree ${e.t+1}: ${n.depth===0?"the first question":"a group at depth "+n.depth}</h2><p>This group has <b>${n.idx.length}</b> cards${n.u<n.idx.length?` (<b>${n.u}</b> different patients, some drawn twice)`:""}: ${n.c[1]} diabetes, ${n.c[0]} no diabetes (gini ${n.gini.toFixed(2)}).</p>`;
@@ -311,16 +320,24 @@ function decisionHTML(e,st){
 }
 function render(){
   const st=state(),t=view!==null?view:st.cur,tree=F.trees[t],lastNode=view===null&&st.last&&st.last.type==="node"?st.last.node:null;
-  const draw=st.sampled.has(t)?tree.draw:new Array(20).fill(1);
+  const drawing=anim&&anim.t===t&&view===null;
+  let draw=st.sampled.has(t)?tree.draw:new Array(20).fill(1),pick=-1;
+  if(drawing){draw=new Array(20).fill(0);for(const i of tree.seq.slice(0,anim.k))draw[i]++;pick=anim.k?tree.seq[anim.k-1]:-1}
   const hereSet=new Set(lastNode?lastNode.idx:[]);
-  $("cardsTitle").textContent=st.sampled.has(t)?`Patients in tree ${t+1}'s sample`:"Patients";
-  $("cards").innerHTML=TRAIN.map((p,i)=>cardHTML(p,i,draw[i],hereSet.has(i),false)).join("");
+  $("cardsTitle").textContent=drawing?`Tree ${t+1} is drawing from the bag`:pos===0?"The bag: all 20 patients":st.sampled.has(t)?`Patients in tree ${t+1}'s sample`:"Patients";
+  $("cards").innerHTML=TRAIN.map((p,i)=>cardHTML(p,i,draw[i],hereSet.has(i),false,drawing,i===pick)).join("");
   $("treeTitle").textContent=`Tree ${t+1} of ${S.trees}`;
   drawTree(tree,st.shown[t],lastNode);
-  $("decision").innerHTML=view!==null?`<h2>Tree ${t+1}, finished</h2><p>You are looking back at a finished tree. Press Step or Back to return to the build.</p>`:decisionHTML(st.last,st);
+  let dec;
+  if(view!==null)dec=`<h2>Tree ${t+1}, finished</h2><p>You are looking back at a finished tree. Press Step or Back to return to the build.</p>`;
+  else if(drawing){const k=anim.k,i=k?tree.seq[k-1]:-1,c=k?tree.seq.slice(0,k).filter(x=>x===i).length:0;
+    dec=`<h2>Tree ${t+1}: drawing 20 patients with replacement</h2><p>${k===0?"All 20 patients are in the bag. Drawing…":`Draw <b>${k}</b> of 20: <b>P${i+1}</b>${c>1?` <b>again!</b> (now ×${c})`:""}. It goes back in the bag.`}</p>${trayHTML(tree.seq,k,k-1)}<p><button type="button" id="skipDraw">Skip to the end</button></p>`}
+  else if(pos===0)dec=`<h2>Tree 1: the bag</h2><p>All 20 patients start in the bag. ${S.boot?"Each tree will draw 20 times, at random. After every draw the patient goes <b>back in the bag</b>, so the same patient can be drawn again and some patients are never drawn.":"Random sampling is off, so every tree will use all 20 patients, once each."}</p><p>Press <b>Step ▶</b> to ${S.boot?"start drawing":"start Tree 1"}.</p>`;
+  else dec=decisionHTML(st.last,st);
+  $("decision").innerHTML=dec;
   const total=F.events.length;
   $("status").innerHTML=pos>=total?`<b>Forest complete.</b> ${S.trees} trees, ${S.k} of 4 columns per question, at least ${S.leaf} patient${S.leaf>1?"s":""} per leaf, random sample ${S.boot?"on":"off"}, seed ${S.seed}.`:`Step <b>${pos}</b> of ${total}. Building tree ${t+1}.`;
-  $("back").disabled=pos<=1;$("step").disabled=pos>=total;$("all").disabled=pos>=total;
+  $("back").disabled=pos<=0;$("step").disabled=pos>=total;$("all").disabled=pos>=total;
   $("play").textContent=timer?"Pause":"Play";
   $("forest").innerHTML=F.trees.map((tr,i)=>{
     const done=st.done[i],r=tr.nodes[0];
@@ -350,13 +367,15 @@ function renderVote(st){
   $("scores").innerHTML=`<thead><tr><th>Model</th><th>Correct</th></tr></thead><tbody>${rows}<tr class="picked"><td>Whole forest (${ready.length} trees)</td><td>${fs}/10</td></tr></tbody>`;
 }
 function stop(){if(timer){clearInterval(timer);timer=null}}
-$("step").onclick=()=>{stop();view=null;if(pos<F.events.length){pos++;render()}};
-$("back").onclick=()=>{stop();view=null;if(pos>1){pos--;render()}};
-$("all").onclick=()=>{stop();view=null;pos=F.events.length;render()};
-$("restart").onclick=()=>{stop();view=null;pos=1;render()};
-$("play").onclick=()=>{view=null;if(timer){stop();render();return}timer=setInterval(()=>{if(pos>=F.events.length){stop();render();return}pos++;render()},1300);render()};
+const landed=()=>{const e=F.events[pos-1];if(e&&e.type==="sample")startAnim(e.t)};
+$("step").onclick=()=>{stop();endAnim("skip");view=null;if(pos<F.events.length){pos++;render();landed()}};
+$("back").onclick=()=>{stop();endAnim("cancel");view=null;if(pos>0){pos--;render()}};
+$("all").onclick=()=>{stop();endAnim("skip");view=null;pos=F.events.length;render()};
+$("restart").onclick=()=>{stop();endAnim("cancel");view=null;pos=0;$("showDraws").checked=true;render()};
+$("decision").addEventListener("click",e=>{if(e.target.id==="skipDraw")endAnim("done");if(e.target.id==="replayDraw"){const ev=F.events[pos-1];if(ev&&ev.type==="sample")startAnim(ev.t,true)}});
+$("play").onclick=()=>{view=null;if(timer){stop();render();return}timer=setInterval(()=>{if(anim)return;if(pos>=F.events.length){stop();render();return}pos++;render();landed()},1300);render()};
 ["nTrees","kCols","minLeaf","boot","seed"].forEach(id=>$(id).addEventListener("change",rebuild));
-$("forest").addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(!b)return;stop();
+$("forest").addEventListener("click",e=>{const b=e.target.closest("[data-t]");if(!b)return;stop();endAnim("skip");
   const t=+b.dataset.t;let last=0;F.events.forEach((ev,i)=>{if(ev.t===t)last=i+1});
   if(last>pos){pos=last;view=null}else{view=t}
   render()});
