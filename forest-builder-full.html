@@ -49,6 +49,8 @@ button:disabled{opacity:.45;cursor:default}
 .status{font-size:15px;color:var(--soft);padding-block:10px 0}
 .status b{color:var(--ink)}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px}
+#figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28em),1fr));gap:14px 22px}
+.figlab{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);margin:0 0 6px 2px}
 .fig1{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .fig1 b{display:block;font-size:clamp(24px,3vw,32px);line-height:1.1;font-variant-numeric:tabular-nums}
 .fig1 span{font-size:14px;color:var(--soft)}
@@ -160,7 +162,7 @@ button.go:disabled{opacity:.6}
 
 <div id="after">
 <section class="band" style="padding-top:8px">
-  <div class="figs" id="figs"></div>
+  <div id="figs"></div>
 </section>
 
 <section class="band">
@@ -390,14 +392,16 @@ function renderAll(){
   const avgTree=F.treeAcc.reduce((a,b)=>a+b,0)/f.length,avgLeaves=f.reduce((a,t)=>a+t.leaves,0)/f.length;
   const one=f.length===1;
   $("status").innerHTML=settingsLine();
-  const figs=[
-    [one?"Tree's test accuracy":"Forest's test accuracy",`${pct(fr/n)}`,`${fr} of ${n} right`,true],
+  const gap=Math.round((trainAcc-fr/n)*100);
+  const top=[
+    ["Test accuracy",`${pct(fr/n)}`,`${fr} of ${n} right`,true],
     ["Baseline",pct(base),'guess "no diabetes" every time'],
-    ...(one?[]:[["Average single tree",pct(avgTree),"each tree on its own"]]),
-    ["Training accuracy",pct(trainAcc),"on the 537 it learned from"],
-    [one?"Leaves":"Leaves per tree",Math.round(avgLeaves),one?"boxes at the bottom":"on average"],
-    ["Deepest tree",Math.max(...f.map(t=>t.depth)),"levels of questions"]];
-  $("figs").innerHTML=figs.map(([a,b,c,lead])=>`<div class="fig1${lead?" lead":""}"><span>${a}</span><b>${b}</b><span>${c}</span></div>`).join("");
+    ["Train vs. test gap",`${gap} pts`,`${pct(trainAcc)} train → ${pct(fr/n)} test`]];
+  const deep=Math.max(...f.map(t=>t.depth));
+  const groups=one?[["The tree",[...top,["Leaves",Math.round(avgLeaves),"boxes at the bottom"],["Deepest level",deep,"levels of questions"]]]]
+    :[["The forest",top],["Its trees, one at a time",[["Average test accuracy",pct(avgTree),"each tree on its own"],["Leaves",Math.round(avgLeaves),"per tree, on average"],["Deepest tree",deep,"levels of questions"]]]];
+  const tile=([a,b,c,lead])=>`<div class="fig1${lead?" lead":""}"><span>${a}</span><b>${b}</b><span>${c}</span></div>`;
+  $("figs").innerHTML=groups.map(([lab,ts])=>`<div class="figgrp"><div class="figlab">${lab}</div><div class="figs">${ts.map(tile).join("")}</div></div>`).join("");
   $("treePick").innerHTML=f.map((_,i)=>`<option value="${i}"${i===ti?" selected":""}>${i+1} of ${f.length}</option>`).join("");
   $("prevT").disabled=ti===0;$("nextT").disabled=ti===f.length-1;
   renderForestPanels();renderTree();
