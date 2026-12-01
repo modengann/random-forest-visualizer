@@ -45,7 +45,8 @@ button:disabled{opacity:.45;cursor:default}
 .feats button{min-height:38px;padding:4px 12px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
 .feats button[aria-pressed=true]{background:var(--forest);border-color:var(--forest);color:#fff}
 .presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.presets span{font-size:14px;color:var(--soft)}
+.presets label{font-size:14px;color:var(--soft)}
+.presets select{max-width:100%}
 .status{font-size:15px;color:var(--soft);padding-block:10px 0}
 .status b{color:var(--ink)}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px}
@@ -138,11 +139,14 @@ button.go:disabled{opacity:.6}
     <label class="ctl" for="boot"><b>Random sample of patients</b><small>bootstrap</small><span class="tog"><input type="checkbox" id="boot" checked> on</span></label>
     <label class="ctl" for="seed"><b>Seed</b><small>random_state</small><input type="number" id="seed" value="1" min="1" max="9999"></label>
   </div>
-  <div class="presets"><span>Quick settings:</span>
-    <button type="button" data-preset="nb3">One tree, max_depth=3 (notebook)</button>
-    <button type="button" data-preset="full">One tree, fully grown</button>
-    <button type="button" data-preset="rf">RandomForestClassifier() defaults</button>
-    <button type="button" data-preset="search">Notebook 13 search result</button>
+  <div class="presets"><label for="preset">Quick settings:</label>
+    <select id="preset">
+      <option value="" selected>Custom (set the knobs yourself)</option>
+      <option value="nb3">One tree, max_depth=3 (notebook)</option>
+      <option value="full">One tree, fully grown</option>
+      <option value="rf">RandomForestClassifier() defaults</option>
+      <option value="search">Notebook 13 search result</option>
+    </select>
   </div>
 </section>
 
@@ -237,7 +241,7 @@ function bestSplit(idx,col,m,tot,U){
     if(uL<m||U-uL<m)continue;
     const R=[tot[0]-L[0],tot[1]-L[1]],nl=L[0]+L[1];
     const g=(nl*gini(L)+(n-nl)*gini(R))/n;
-    if(!best||g<best.g-1e-12)best={col,thr:Math.round((rows[j][0]+rows[j+1][0])/2*1000)/1000,g};
+    if(!best||g<best.g-1e-12)best={col,thr:Math.round((rows[j][0]+rows[j+1][0])/2*10000)/10000,g};
   }
   return best;
 }
@@ -396,7 +400,7 @@ function renderAll(){
   const top=[
     ["Test accuracy",`${pct(fr/n)}`,`${fr} of ${n} right`,true],
     ["Baseline",pct(base),'guess "no diabetes" every time'],
-    ["Train vs. test gap",`${gap} pts`,`${pct(trainAcc)} train → ${pct(fr/n)} test`]];
+    ["Train vs. test gap",`${gap} ${Math.abs(gap)===1?"pt":"pts"}`,`${pct(trainAcc)} train → ${pct(fr/n)} test`]];
   const deep=Math.max(...f.map(t=>t.depth));
   const groups=one?[["The tree",[...top,["Leaves",Math.round(avgLeaves),"boxes at the bottom"],["Deepest level",deep,"levels of questions"]]]]
     :[["The forest",top],["Its trees, one at a time",[["Average test accuracy",pct(avgTree),"each tree on its own"],["Leaves",Math.round(avgLeaves),"per tree, on average"],["Deepest tree",deep,"levels of questions"]]]];
@@ -510,10 +514,10 @@ function renderVote(){
   drawIce(path);drawZoom(path);renderCrumbs();renderInspector();
 }
 /* events */
-$("feats").addEventListener("click",e=>{const b=e.target.closest("[data-f]");if(!b)return;const i=+b.dataset.f;
+$("feats").addEventListener("click",e=>{const b=e.target.closest("[data-f]");if(!b)return;const i=+b.dataset.f;$("preset").value="";
   if(ON.has(i)){if(ON.size===1)return;ON.delete(i)}else ON.add(i);featUI();setInputs();rebuild()});
-["nTrees","mf","leaf","depth","boot","seed"].forEach(id=>$(id).addEventListener("change",rebuild));
-document.querySelector(".presets").addEventListener("click",e=>{const b=e.target.closest("[data-preset]");if(!b)return;const p=PRESETS[b.dataset.preset];
+["nTrees","mf","leaf","depth","boot","seed"].forEach(id=>$(id).addEventListener("change",()=>{if(id!=="seed")$("preset").value="";rebuild()}));
+$("preset").addEventListener("change",e=>{const p=PRESETS[e.target.value];if(!p)return;
   ON.clear();NB.forEach(i=>ON.add(i));featUI();setInputs();
   $("nTrees").value=p.trees;$("mf").value=p.mf;$("leaf").value=p.leaf;$("depth").value=p.depth;$("boot").checked=p.boot;rebuild()});
 $("treePick").addEventListener("change",e=>{ti=+e.target.value;focus=sel=0;renderAll()});
