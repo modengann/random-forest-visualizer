@@ -103,7 +103,17 @@ tr.picked td{background:var(--pick);font-weight:600}
 .prob span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:14px}
 .path{margin:6px 0 0;padding-left:1.2em;font-size:15px}
 .path li{margin:2px 0}
-@media(max-width:900px){.zgrid,.vote,.cols3{grid-template-columns:minmax(0,1fr)}}
+.growband{border-bottom:1px solid var(--line)}
+.growrow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
+button.go{background:var(--forest);border-color:var(--forest);color:#fff;font-size:18px;font-weight:800;padding:10px 22px;min-height:52px}
+button.go:disabled{opacity:.6}
+.live{margin:0;font-size:18px;font-weight:600}
+.live b{font-size:22px;color:var(--forest);font-variant-numeric:tabular-nums}
+.growgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+#mini{display:block;width:100%;height:200px}
+#curve{display:block;width:100%;height:200px}
+#after.waiting{display:none}
+@media(max-width:900px){.zgrid,.vote,.cols3,.growgrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.inputs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
@@ -136,6 +146,19 @@ tr.picked td{background:var(--pick);font-weight:600}
 
 <p class="band status" id="status" aria-live="polite"></p>
 
+<section class="band growband" aria-label="Grow the forest">
+  <div class="growrow">
+    <button type="button" id="grow" class="go">Grow the forest ▶</button>
+    <button type="button" id="skipGrow" hidden>Skip to the end</button>
+    <p class="live" id="live" aria-live="polite"></p>
+  </div>
+  <div class="growgrid">
+    <div><h3 id="miniTitle">The tree being grown</h3><div class="box"><svg id="mini" role="img" aria-label="The tree currently being grown, as an overview"></svg></div></div>
+    <div><h3>Test accuracy as trees are added</h3><div class="box"><svg id="curve" role="img" aria-label="Forest test accuracy after each tree is added"></svg></div><p class="note" id="curveNote"></p></div>
+  </div>
+</section>
+
+<div id="after">
 <section class="band" style="padding-top:8px">
   <div class="figs" id="figs"></div>
 </section>
@@ -189,6 +212,7 @@ tr.picked td{background:var(--pick);font-weight:600}
     <ol class="path" id="path"></ol>
   </div>
 </section>
+</div>
 <p class="band note">Data: the full Pima diabetes data used in class, with the same 70/30 split as notebook 13 (<code>test_size=0.3, random_state=1</code>). Column names match the notebook. Trees follow scikit-learn's rules: gini splits, the leaf-size rule counts different patients, and if none of the drawn columns can split a group, the tree checks more columns. Like scikit-learn, the forest averages each tree's chance of diabetes rather than counting votes. With one tree, all columns, sampling off and max depth 3, this page grows the same tree as the notebook (75.8% on test). Forests use a different random number generator than scikit-learn, so their numbers are close to the notebook's, not identical. Next: <a href="search-builder.html">Search Builder</a> shows how the search picks settings with cross-validation.</p>
 
 <script>
@@ -275,7 +299,7 @@ const $=id=>document.getElementById(id);
 const LAB=["No diabetes","Diabetes"],CV=["var(--no)","var(--dia)"],pct=v=>(v*100).toFixed(1)+"%";
 const NB=[0,4,5,7,1,2,6]; // notebook 13's feature_cols: pregnant, insulin, bmi, age, glucose, bp, pedigree
 const ON=new Set(NB);
-let S,F=null,ti=0,focus=0,sel=0,pi=0,building=false,timer=null;
+let S,F=null,ti=0,focus=0,sel=0,pi=0,building=false,timer=null,grown=false,G=null;
 const PRESETS={
   nb3:{trees:1,mf:"all",leaf:1,depth:"3",boot:false},
   full:{trees:1,mf:"all",leaf:1,depth:"None",boot:false},
@@ -291,10 +315,68 @@ function featUI(){
   if(![...$("mf").options].some(o=>o.selected))$("mf").value="sqrt";
 }
 function settings(){return{feats:FEAT.map((_,i)=>i).filter(i=>ON.has(i)),trees:+$("nTrees").value,mf:$("mf").value,leaf:+$("leaf").value,depth:$("depth").value,boot:$("boot").checked,seed:Math.max(1,Math.min(9999,parseInt($("seed").value)||1))}}
+function settingsLine(){return `<b>${S.trees}</b> tree${S.trees>1?"s":""} · columns: ${S.feats.map(i=>FEAT[i]).join(", ")} · <code>max_features</code> ${$("mf").selectedOptions[0].textContent} · leaf ≥ ${S.leaf} · max depth ${S.depth} · sampling ${S.boot?"on":"off"} · seed ${S.seed}`}
 function rebuild(){
-  clearTimeout(timer);building=true;S=settings();
-  $("status").innerHTML=`Growing <b>${S.trees}</b> tree${S.trees>1?"s":""}…`;
-  timer=setTimeout(()=>{F=buildForest(S);building=false;ti=Math.min(ti,S.trees-1);focus=sel=0;renderAll()},30);
+  // settings changed: nothing is grown until the button is pressed
+  stopGrow();grown=false;F=null;building=false;S=settings();
+  $("after").classList.add("waiting");$("grow").disabled=false;$("skipGrow").hidden=true;
+  $("status").innerHTML=`Ready: ${settingsLine()}`;
+  $("live").innerHTML=`Press <b style="font-size:inherit;color:inherit">Grow the forest</b> to build ${S.trees>1?`these ${S.trees} trees`:"this tree"}.`;
+  $("mini").innerHTML="";$("miniTitle").textContent="The tree being grown";$("curve").innerHTML="";$("curveNote").textContent="";
+}
+function stopGrow(){if(G&&G.timer)clearTimeout(G.timer);G=null}
+function grow(){
+  stopGrow();S=settings();$("grow").disabled=true;building=true;
+  $("live").innerHTML=`Growing…`;
+  setTimeout(()=>{
+    F=buildForest(S);
+    // each tree's chance of diabetes for every test patient, so the forest can be scored after any number of trees
+    const P=F.map(t=>TEST.map(x=>{const n=treeLeaf(t,x).nd;return n.c[1]/(n.c[0]+n.c[1])}));
+    const sum=new Array(TEST.length).fill(0),curve=[];
+    for(let k=0;k<F.length;k++){for(let i=0;i<TEST.length;i++)sum[i]+=P[k][i];curve.push(TEST.filter((x,i)=>(sum[i]/(k+1)>0.5?1:0)===x[8]).length/TEST.length)}
+    F.curve=curve;F.treeAcc=F.map(t=>accOf(x=>treeLeaf(t,x).nd.pred)/TEST.length);
+    G={k:1,level:0,timer:null};$("skipGrow").hidden=false;
+    const L1=F[0].depth+1,levelMs=Math.min(260,2200/L1),restMs=F.length>1?Math.max(16,3000/(F.length-1)):0;
+    const tick=()=>{
+      if(!G)return;
+      if(G.k===1&&G.level<L1){G.level++;showGrow();G.timer=setTimeout(tick,levelMs);return}
+      if(G.k<F.length){G.k++;G.level=F[G.k-1].depth+1;showGrow();G.timer=setTimeout(tick,restMs);return}
+      finishGrow();
+    };
+    showGrow();G.timer=setTimeout(tick,levelMs);
+  },30);
+}
+function finishGrow(){stopGrow();building=false;grown=true;$("skipGrow").hidden=true;$("grow").disabled=false;$("grow").textContent="Grow again ▶";
+  ti=0;focus=sel=0;$("after").classList.remove("waiting");drawMini(F[F.length-1],99,F.length);drawCurve(F.length);
+  const a=F.curve[F.length-1];$("live").innerHTML=`${F.length>1?"Forest":"Tree"} done: <b>${F.length}</b> tree${F.length>1?"s":""}, <b>${pct(a)}</b> on the 231 test patients.`;
+  renderAll()}
+function showGrow(){
+  const k=G.k,t=F[k-1],a=F.curve[k-1],doneTrees=k-1+(G.level>t.depth?1:0);
+  drawMini(t,G.level,k);drawCurve(Math.max(doneTrees,0));
+  $("live").innerHTML=doneTrees?`Forest so far: <b>${doneTrees}</b> tree${doneTrees>1?"s":""}, <b>${pct(F.curve[doneTrees-1])}</b> on test`:`Growing tree 1…`;
+}
+function drawMini(t,maxLevel,k){
+  const s=$("mini"),W=s.clientWidth||500,rows=t.depth+1,rowH=Math.max(5,Math.min(24,196/rows));
+  $("miniTitle").textContent=`Tree ${k}${maxLevel<=t.depth?" growing":""}: ${t.leaves} leaves, ${t.depth} levels deep`;
+  const pos={},place=(nd,x0,x1)=>{pos[nd.id]=[x0,x1];if(nd.q){const a=nd.kids[0],w=(x1-x0)*a.n/nd.n;place(a,x0,x0+w);place(nd.kids[1],x0+w,x1)}};
+  place(t.root,0,W);let out="";
+  for(const n of t.nodes){if(n.depth>=maxLevel)continue;const[x0,x1]=pos[n.id];out+=`<rect x="${x0+.5}" y="${n.depth*rowH+.5}" width="${Math.max(0,x1-x0-1)}" height="${rowH-1}" fill="${mixColor(n)}"/>`}
+  s.innerHTML=out;
+}
+function drawCurve(k){
+  const s=$("curve"),W=s.clientWidth||500,H=200,N=F.length,mL=40,mR=16,mT=12,mB=28,lo=.5,hi=.9;
+  const X=i=>mL+(N<=1?0:(i-1)/(N-1))*(W-mL-mR),Y=v=>mT+(1-(Math.min(hi,Math.max(lo,v))-lo)/(hi-lo))*(H-mT-mB);
+  const base=Math.max(...[0,1].map(c=>TEST.filter(x=>x[8]===c).length))/TEST.length,avgT=F.treeAcc.reduce((a,b)=>a+b,0)/N;
+  let out="";
+  for(const v of [.5,.6,.7,.8,.9])out+=`<line x1="${mL}" y1="${Y(v)}" x2="${W-mR}" y2="${Y(v)}" stroke="var(--line)"/><text x="${mL-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--soft)">${v*100}%</text>`;
+  out+=`<line x1="${mL}" y1="${Y(base)}" x2="${W-mR}" y2="${Y(base)}" stroke="var(--soft)" stroke-dasharray="5 4"/><text x="${W-mR}" y="${Y(base)-5}" text-anchor="end" font-size="12" fill="var(--soft)" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">baseline ${pct(base)}</text>`;
+  if(N>1)out+=`<line x1="${mL}" y1="${Y(avgT)}" x2="${W-mR}" y2="${Y(avgT)}" stroke="var(--soft)" stroke-dasharray="2 3"/><text x="${mL+4}" y="${Y(avgT)+14}" font-size="12" fill="var(--soft)" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">average single tree ${pct(avgT)}</text>`;
+  out+=`<text x="${mL}" y="${H-8}" font-size="12" fill="var(--soft)">1 tree</text><text x="${W-mR}" y="${H-8}" text-anchor="end" font-size="12" fill="var(--soft)">${N} trees</text>`;
+  if(k>=1){const pts=F.curve.slice(0,k).map((v,i)=>`${X(i+1)},${Y(v)}`).join(" ");
+    out+=`<polyline points="${pts}" fill="none" stroke="var(--forest)" stroke-width="2.5"/><circle cx="${X(k)}" cy="${Y(F.curve[k-1])}" r="5" fill="var(--forest)"/>`;
+    const lx=X(k),right=lx>W-140;out+=`<text x="${lx+(right?-8:8)}" y="${Y(F.curve[k-1])-8}" text-anchor="${right?"end":"start"}" font-size="13" font-weight="800" fill="var(--forest)" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">${pct(F.curve[k-1])}</text>`}
+  s.innerHTML=out;
+  $("curveNote").textContent=N>1?"Each point is the whole forest's score after that many trees. Watch where it stops changing much.":"With one tree there's no curve. Grow more trees to see one.";
 }
 const tree=()=>F[ti],node=id=>F[ti].nodes[id];
 function accOf(pred){return TEST.filter(x=>pred(x)===x[8]).length}
@@ -303,12 +385,11 @@ function renderAll(){
   // forest test results
   F.preds=TEST.map(x=>forestPredict(f,x).pred);
   const fr=F.preds.filter((p,i)=>p===TEST[i][8]).length;
-  F.treeAcc=f.map(t=>accOf(x=>treeLeaf(t,x).nd.pred)/n);
   const trainAcc=TRAIN.filter(x=>forestPredict(f,x).pred===x[8]).length/TRAIN.length;
   const base=Math.max(...[0,1].map(c=>TEST.filter(x=>x[8]===c).length))/n;
   const avgTree=F.treeAcc.reduce((a,b)=>a+b,0)/f.length,avgLeaves=f.reduce((a,t)=>a+t.leaves,0)/f.length;
   const one=f.length===1;
-  $("status").innerHTML=`<b>${f.length}</b> tree${one?"":"s"} · columns: ${S.feats.map(i=>FEAT[i]).join(", ")} · <code>max_features</code> ${$("mf").selectedOptions[0].textContent} · leaf ≥ ${S.leaf} · max depth ${S.depth} · sampling ${S.boot?"on":"off"} · seed ${S.seed}`;
+  $("status").innerHTML=settingsLine();
   const figs=[
     [one?"Tree's test accuracy":"Forest's test accuracy",`${pct(fr/n)}`,`${fr} of ${n} right`,true],
     ["Baseline",pct(base),'guess "no diabetes" every time'],
@@ -437,13 +518,15 @@ $("nextT").onclick=()=>{if(ti<F.length-1){ti++;focus=sel=0;renderAll()}};
 $("ice").addEventListener("click",e=>{const r=e.target.closest("[data-id]");if(!r)return;const id=+r.dataset.id;sel=id;focus=node(id).q?id:(node(id).parent>=0?node(id).parent:0);renderVote()});
 $("zoom").addEventListener("click",e=>{const g=e.target.closest("[data-id]");if(!g)return;const id=+g.dataset.id;sel=id;if(g.dataset.stub==="1")focus=id;renderVote()});
 for(const id of ["crumbs","insp"])$(id).addEventListener("click",e=>{const b=e.target.closest("[data-focus]");if(!b)return;focus=+b.dataset.focus;sel=focus;renderVote()});
-const goP=i=>{pi=(i+TEST.length)%TEST.length;$("pnum").value=pi+1;setInputs();if(F)renderVote()};
+const goP=i=>{pi=(i+TEST.length)%TEST.length;$("pnum").value=pi+1;setInputs();if(grown)renderVote()};
 $("prevP").onclick=()=>goP(pi-1);$("nextP").onclick=()=>goP(pi+1);
 $("randP").onclick=()=>goP(Math.floor(Math.random()*TEST.length));
-$("wrongP").onclick=()=>{for(let k=1;k<=TEST.length;k++){const j=(pi+k)%TEST.length;if(F.preds[j]!==TEST[j][8]){goP(j);return}}};
+$("wrongP").onclick=()=>{if(!grown)return;for(let k=1;k<=TEST.length;k++){const j=(pi+k)%TEST.length;if(F.preds[j]!==TEST[j][8]){goP(j);return}}};
 $("pnum").addEventListener("change",()=>goP(Math.max(1,Math.min(231,parseInt($("pnum").value)||1))-1));
-$("inputs").addEventListener("input",()=>{if(F)renderVote()});
-const ro=new ResizeObserver(()=>{if(F&&!building){drawStrip();renderVote()}});ro.observe($("ice"));
+$("inputs").addEventListener("input",()=>{if(grown)renderVote()});
+$("grow").onclick=grow;
+$("skipGrow").onclick=()=>{if(G)finishGrow()};
+const ro=new ResizeObserver(()=>{if(grown){drawStrip();renderVote();drawCurve(F.length);drawMini(F[F.length-1],99,F.length)}});ro.observe($("ice"));
 featUI();setInputs();rebuild();
 }
 </script>
