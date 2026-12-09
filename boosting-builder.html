@@ -68,7 +68,9 @@ svg text{font-family:Manrope,system-ui,sans-serif}
 /* walk */
 .walkband{background:var(--panel);border-block:1px solid var(--line)}
 .walk{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px}
-.wctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px}
+.wctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 2px}.wl{font-size:14px;font-weight:600;min-width:11em}
+.callout{border-left:4px solid var(--boost);background:var(--bg);border-radius:6px;padding:8px 12px;font-size:15px;margin:8px 0;min-height:4.2em}
+#wtok{transition:transform .5s cubic-bezier(.3,1.45,.55,1)}@media(prefers-reduced-motion:reduce){#wtok{transition:none}}
 .inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
 .inputs label{display:flex;flex-direction:column;font-size:14px;color:var(--soft)}
 .readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
@@ -187,18 +189,22 @@ td.res{min-width:150px}
       <label class="ctl" for="fsel"><b>House</b><select id="fsel"></select></label>
       <div class="inputs hide" id="custom"><label for="cu0">Income ($ thousands)<input type="number" id="cu0" value="45" min="5" max="150" step="1"></label><label for="cu1">Rooms<input type="number" id="cu1" value="5.5" min="1" max="12" step="0.1"></label><label for="cu2">Age (years)<input type="number" id="cu2" value="20" min="1" max="60" step="1"></label></div>
       <p class="note" id="fSub" style="margin:6px 0 0"></p>
-      <div class="wctl">
+      <div class="wctl"><span class="wl">One question at a time</span>
+        <button id="dBack" type="button">◀ Step</button>
+        <button id="dNext" type="button" class="main">Step ▶</button>
+        <button id="wPlay" type="button">Play</button></div>
+      <div class="wctl"><span class="wl">Whole trees</span>
         <button id="wFirst" type="button" aria-label="Back to the start">⏮</button>
         <button id="wBack" type="button">◀ Tree</button>
-        <button id="wNext" type="button" class="main">Tree ▶</button>
-        <button id="wPlay" type="button">Play</button>
+        <button id="wNext" type="button">Tree ▶</button>
         <button id="wLast" type="button" aria-label="Jump to the last tree">⏭</button>
       </div>
       <label class="note" for="wRange" id="wLabel"></label>
       <input type="range" id="wRange" min="0" max="0" value="0">
-      <div class="readout" id="readout"></div>
-      <p class="nudge" id="nudge"></p>
+      <p class="note" id="wTreeTitle" style="margin:8px 0 0;font-weight:700;color:var(--ink)"></p>
+      <div class="callout" id="nudge" aria-live="polite"></div>
       <div class="box minibox scroll"><svg id="wtree" role="img" aria-label="The tree this house is passing through"></svg></div>
+      <div class="readout" id="readout"></div>
     </div>
     <div>
       <div class="box fig small" id="fBox"><svg id="fchart" role="img" aria-label="This house's prediction after each tree"></svg></div>
@@ -296,7 +302,7 @@ window.__boost={build,fitTree,FIT,VAL,TEST};
 /* ---------- state ---------- */
 const $=id=>document.getElementById(id);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let S,M,step=0,sel={g:"F",i:33},tab="F",w=0,timer=null,wTimer=null,TR=null;
+let wd=null,wTok=null,S,M,step=0,sel={g:"F",i:33},tab="F",w=0,timer=null,wTimer=null,TR=null;
 const U=[4.5,5.5,20,null];
 const ROWS={F:FIT,V:VAL,X:TEST};
 function read(){return{cols:[...document.querySelectorAll("#cols .chip")].filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>+b.dataset.c),lr:+$("lr").value,depth:+$("depth").value,leaf:+$("leaf").value,n:+$("ntrees").value}}
@@ -321,7 +327,7 @@ function bestVal(m){let b=0;for(let i=1;i<=m;i++)if(M.eB[i]<M.eB[b]-1e-9)b=i;ret
 
 function recompute(keep){
   const m0=Math.floor(step/3);S=read();M=build(S,FIT,VAL);
-  step=keep?Math.min(m0,S.n)*3:0;w=phase().m;
+  step=keep?Math.min(m0,S.n)*3:0;w=phase().m;wd=null;
   const b=bestVal(S.n);
   $("ftrees").innerHTML=Array.from({length:S.n+1},(_,i)=>`<option value="${i}">${i===0?"0 (just the average)":i}${i===b?" (lowest validation error)":""}</option>`).join("");
   $("ftrees").value=String(b);
@@ -342,7 +348,7 @@ function render(){
     :`<b>Tree ${m} added.</b> Error on fit houses: ${money(M.eA[m-1])} → ${money(M.eA[m])}. Error on validation houses: ${money(M.eB[m-1])} → ${money(M.eB[m])}. `+(up&&m>2?`Validation error went <b>up</b>: the new trees are fitting quirks of the fit houses that don't carry over to new houses.`:`Tree ${m+1} will be built on the fit houses' new, smaller residuals.`)}
   $("status").innerHTML=st;
   $("back").disabled=step===0;$("step").disabled=$("tree1").disabled=$("all").disabled=step>=maxStep();
-  w=Math.min(w,m);
+  w=Math.min(w,m);if(wd!==null){if(w>=m)wd=null;else{const L=plen(w);if(wd>=L)wd=L-1}}
   $("mRange").max=S.n;$("mRange").value=m;$("mLabel").textContent=`Show the model after ${m} of ${S.n} trees`+(ph?` (building tree ${m+1})`:"");
   drawChart(m,ph);drawMainTree(t,k,ph);drawTops(k);drawWalk(m);drawErr(m);drawFinal();drawTable(m,ph);
 }
@@ -378,10 +384,11 @@ function drawChart(m,ph){
   $("chartNote").textContent=(only?"The teal line is the model's prediction for any income; each tree adds a few steps to it. ":"With rooms or age turned on, two houses with the same income can get different predictions, so there is no single line; the short teal tick on each house is its prediction. ")+"The teal diamond is the house you're following below.";
 }
 
-function treeSVG(s,t,x0,showNudge,fitMax){
-  const BW=150,GX=14,LH=96,leafH=82,nodeH=64,W=Math.max(320,t.leaves*(BW+GX)+GX),H=t.depth*LH+leafH+24;
-  const cx=nd=>GX+nd.lx*(BW+GX)+BW/2,cy=nd=>12+nd.dep*LH;
-  const path=new Set();{let nd=t.nodes[0];path.add(nd.id);while(nd.L!=null){nd=t.nodes[x0[nd.c]<=nd.thr?nd.L:nd.R];path.add(nd.id)}}
+function pathOf(t,x0){const a=[t.nodes[0]];let nd=t.nodes[0];while(nd.L!=null){nd=t.nodes[x0[nd.c]<=nd.thr?nd.L:nd.R];a.push(nd)}return a}
+function treeSVG(s,t,x0,showNudge,fitMax,walk){
+  const TOP=walk?18:12,BW=150,GX=14,LH=96,leafH=82,nodeH=64,W=Math.max(320,t.leaves*(BW+GX)+GX),H=t.depth*LH+leafH+12+TOP;
+  const cx=nd=>GX+nd.lx*(BW+GX)+BW/2,cy=nd=>TOP+nd.dep*LH;
+  const full=pathOf(t,x0),path=new Set(full.slice(0,walk?walk.upto:full.length).map(n=>n.id));
   let g="";
   t.nodes.forEach(nd=>{if(nd.L!=null)[nd.L,nd.R].forEach((cid,j)=>{const c=t.nodes[cid],on=path.has(nd.id)&&path.has(cid);g+=`<path d="M${cx(nd)},${cy(nd)+nodeH}C${cx(nd)},${cy(nd)+nodeH+20} ${cx(c)},${cy(c)-20} ${cx(c)},${cy(c)}" fill="none" stroke="${on?"var(--ink)":"var(--line)"}" stroke-width="${on?3.5:2}"/><text x="${(cx(nd)+cx(c))/2+(j?8:-8)}" y="${(cy(nd)+nodeH+cy(c))/2}" text-anchor="${j?"start":"end"}" font-size="12" fill="var(--soft)">${j?"no":"yes"}</text>`})});
   t.nodes.forEach(nd=>{
@@ -396,8 +403,14 @@ function treeSVG(s,t,x0,showNudge,fitMax){
       <text x="${x+BW/2}" y="${y+56}" text-anchor="middle" font-size="12" fill="var(--soft)">average residual</text>
       <text x="${x+BW/2}" y="${y+73}" text-anchor="middle" font-size="12.5" font-weight="600" fill="${showNudge?"var(--boost)":"var(--soft)"}">× ${S.lr} = ${smoney(S.lr*nd.val)}</text>`;
   });
+  let tok=null;
+  if(walk){const nd=full[walk.upto-1];tok={x:cx(nd),y:cy(nd)-3};
+    g+=`<g id="wtok"><circle r="16" fill="var(--boost)" stroke="var(--bg)" stroke-width="3"/><text y="4.5" text-anchor="middle" font-size="12" font-weight="800" fill="var(--on-boost)">${esc(walk.label)}</text></g>`}
   const av=s.parentElement.clientWidth-2,f=av>0?Math.min(1,Math.max(fitMax,av/W)):1;
   s.setAttribute("width",Math.round(W*f));s.setAttribute("height",Math.round(H*f));s.setAttribute("viewBox",`0 0 ${W} ${H}`);s.innerHTML=g;
+  if(tok){const el=s.querySelector("#wtok"),from=walk.from&&walk.from.key===walk.key?walk.from:{x:tok.x,y:tok.y-40};
+    el.style.transform=`translate(${from.x}px,${from.y}px)`;el.getBoundingClientRect();requestAnimationFrame(()=>{el.style.transform=`translate(${tok.x}px,${tok.y}px)`})}
+  return tok;
 }
 function startBox(s,text){s.setAttribute("width",320);s.setAttribute("height",110);s.setAttribute("viewBox","0 0 320 110");
   s.innerHTML=`<rect x="20" y="20" width="280" height="70" rx="10" fill="var(--bg)" stroke="var(--boost)" stroke-width="2"/><text x="160" y="50" text-anchor="middle" font-size="15" font-weight="800" fill="var(--ink)">Tree 0 = the average</text><text x="160" y="73" text-anchor="middle" font-size="14" fill="var(--soft)">${text}</text>`}
@@ -423,16 +436,27 @@ function drawWalk(m){
   $("fsel").value=made?"U":`${g0}${i}`;$("custom").classList.toggle("hide",!made);
   $("fSub").textContent=made?"No actual price, so there are no residuals. This is how the model prices any new house: start at the average, then add each tree's nudge.":`${nameOf(g0,i)} · income ${inc(r[0])} · ${r[1]} rooms · ${r[2]} years old`+(g0==="V"?" · never used to build a tree":" · one of the houses the trees learn from");
   $("wRange").max=m;$("wRange").value=w;
-  $("wLabel").textContent=m===0?"No trees built yet. Build some above, then walk this house through them.":`After ${w} of ${m} tree${m===1?"":"s"}`;
+  $("wLabel").textContent=m===0?"No trees built yet. Build some above, then walk this house through them.":`After ${w} of ${m} tree${m===1?"":"s"}`+(wd!==null?` · now inside tree ${w+1}`:"");
   ["wFirst","wBack"].forEach(id=>$(id).disabled=w===0);["wNext","wLast"].forEach(id=>$(id).disabled=w>=m);$("wPlay").disabled=m===0;
   const p=predOf(g0,i,w),prev=w>0?predOf(g0,i,w-1):null;
   $("readout").innerHTML=known
     ?`<div><span>Predicted after ${w} tree${w===1?"":"s"}</span><b style="color:var(--boost)">${money(p)}</b></div><div><span>Actual</span><b>${money(r[3])}</b></div><div><span>Off by (residual)</span><b class="${r[3]-p>=0?"pos":"neg"}">${smoney(r[3]-p)}</b></div>`
     :`<div><span>Predicted after ${w} tree${w===1?"":"s"}</span><b style="color:var(--boost)">${money(p)}</b></div><div><span>Started at</span><b>${money(M.f0)}</b></div><div><span>Change so far</span><b>${smoney(p-M.f0)}</b></div>`;
-  if(w===0){$("nudge").innerHTML=`<b>Start:</b> every house begins at the average of the 120 fit houses, ${money(M.f0)}.`+(known?` This house is off by ${smoney(r[3]-p)}.`:"");startBox($("wtree"),`this house: ${money(M.f0)}`)}
-  else{const lf=leafAt(g0,i,w-1);
-    $("nudge").innerHTML=`<b>Tree ${w}:</b> lands in leaf ${lf.letter} (average residual ${smoney(lf.val)}). Nudge = ${S.lr} × ${smoney(lf.val)} = <b>${smoney(S.lr*lf.val)}</b>. Prediction ${money(prev)} → <b>${money(p)}</b>`+(known?`; off by ${smoney(r[3]-prev)} → ${smoney(r[3]-p)}.`:".");
-    treeSVG($("wtree"),M.trees[w-1],r,true,.55)}
+  const tag=tagOf(g0,i),ans=nd=>r[nd.c]<=nd.thr;
+  ["dBack"].forEach(id=>$(id).disabled=w===0&&wd===null);$("dNext").disabled=w>=m&&wd===null;
+  if(wd===null&&w===0){$("wTreeTitle").textContent="Before any trees";
+    $("nudge").innerHTML=`<b>Start:</b> every house begins at the average of the 120 fit houses, ${money(M.f0)}.`+(known?` This house is off by ${smoney(r[3]-p)}.`:"")+(m?` Press <b>Step ▶</b> to send it into tree 1.`:"");startBox($("wtree"),`this house: ${money(M.f0)}`);wTok=null}
+  else if(wd===null){const t=M.trees[w-1],pa=pathOf(t,r),lf=pa[pa.length-1];
+    $("wTreeTitle").textContent=`Tree ${w}: done`;
+    const trip=pa.slice(0,-1).map(nd=>`${esc(qText(nd))}? <b>${ans(nd)?"yes":"no"}</b>`).join(" → ");
+    $("nudge").innerHTML=`<b>Tree ${w} summary:</b> ${trip?trip+" → ":""}leaf ${lf.letter} (${smoney(lf.val)}). Nudge = ${S.lr} × ${smoney(lf.val)} = <b>${smoney(S.lr*lf.val)}</b>. Prediction ${money(prev)} → <b>${money(p)}</b>`+(known?`; off by ${smoney(r[3]-prev)} → ${smoney(r[3]-p)}.`:".")+(w<m?` <span class="note">Step ▶ sends it into tree ${w+1}.</span>`:` <span class="note">That was the last tree built.</span>`);
+    wTok=treeSVG($("wtree"),t,r,true,.55,{upto:pa.length,label:tag,key:"t"+w,from:wTok});if(wTok)wTok.key="t"+w}
+  else{const t=M.trees[w],pa=pathOf(t,r),nd=pa[wd],isLeaf=nd.L==null;
+    $("wTreeTitle").textContent=isLeaf?`Tree ${w+1}: reached a leaf`:`Tree ${w+1}: question ${wd+1}`;
+    $("nudge").innerHTML=isLeaf
+      ?`<b>Leaf ${nd.letter}.</b> The ${nd.n} fit house${nd.n>1?"s":""} here had an average residual of ${smoney(nd.val)}, so this house takes ${S.lr} of that: a nudge of <b>${smoney(S.lr*nd.val)}</b>. <span class="note">Step ▶ applies it.</span>`
+      :`<b>Is ${esc(qText(nd))}?</b> This house: ${esc(fmtCol(nd.c,r[nd.c]))}, so <b>${ans(nd)?"yes":"no"}</b>. It goes ${ans(nd)?"left":"right"}.`;
+    wTok=treeSVG($("wtree"),t,r,isLeaf,.55,{upto:wd+1,label:tag,key:"t"+(w+1),from:wTok});if(wTok)wTok.key="t"+(w+1)}
   // ledger
   let h=`<thead><tr><th>Tree</th><th>Leaf</th><th>Leaf value (avg residual)</th><th>Nudge (× ${S.lr})</th><th>Prediction after</th>${known?"<th>Off by</th>":""}</tr></thead><tbody>`;
   for(let k=0;k<=m;k++){const pk=predOf(g0,i,k),lf=k?leafAt(g0,i,k-1):null;
@@ -516,7 +540,7 @@ function drawTable(m,ph){
 /* ---------- controls ---------- */
 $("fsel").innerHTML=`<optgroup label="Fit houses (X_fit)">${FIT.map((_,i)=>`<option value="F${i}">F${i+1} · ${inc(FIT[i][0])} income · ${FIT[i][3]}k</option>`).join("")}</optgroup><optgroup label="Validation houses (X_val)">${VAL.map((_,i)=>`<option value="V${i}">V${i+1} · ${inc(VAL[i][0])} income · ${VAL[i][3]}k</option>`).join("")}</optgroup><option value="U">Make up a house…</option>`;
 $("mRange").oninput=()=>{stop();setStep(3*+$("mRange").value)};
-const setStep=v=>{step=Math.max(0,Math.min(maxStep(),v));w=phase().m;render()};
+const setStep=v=>{step=Math.max(0,Math.min(maxStep(),v));w=phase().m;wd=null;render()};
 $("step").onclick=()=>setStep(step+1);
 $("back").onclick=()=>setStep(step-1);
 $("tree1").onclick=()=>setStep((Math.floor(step/3)+1)*3);
@@ -525,13 +549,17 @@ $("restart").onclick=()=>{stop();setStep(0)};
 function stop(){clearInterval(timer);timer=null;$("play").textContent="Play"}
 $("play").onclick=()=>{if(timer){stop();return}wStop();if(step>=maxStep())step=0;$("play").textContent="Pause";
   timer=setInterval(()=>{if(step>=maxStep()){stop();return}setStep(step<9?step+1:(Math.floor(step/3)+1)*3)},S.n>60?250:600)};
-const setW=v=>{w=Math.max(0,Math.min(phase().m,v));render()};
+const setW=v=>{w=Math.max(0,Math.min(phase().m,v));wd=null;render()};
+const plen=k=>pathOf(M.trees[k],rowOf(sel.g,sel.i)).length;
+function dNext(){const m=phase().m;if(wd===null){if(w>=m)return false;wd=0}else if(wd<plen(w)-1)wd++;else{w++;wd=null}render();return true}
+function dBack(){if(wd===null){if(w===0)return;w--;wd=plen(w)-1}else if(wd>0)wd--;else wd=null;render()}
 function wStop(){clearInterval(wTimer);wTimer=null;$("wPlay").textContent="Play"}
 $("wFirst").onclick=()=>{wStop();setW(0)};$("wLast").onclick=()=>{wStop();setW(phase().m)};
-$("wBack").onclick=()=>{wStop();setW(w-1)};$("wNext").onclick=()=>{wStop();setW(w+1)};
+$("wBack").onclick=()=>{wStop();if(wd!==null){wd=null;render()}else setW(w-1)};$("wNext").onclick=()=>{wStop();setW(w+1)};
+$("dNext").onclick=()=>{wStop();dNext()};$("dBack").onclick=()=>{wStop();dBack()};
 $("wRange").oninput=()=>{wStop();setW(+$("wRange").value)};
-$("wPlay").onclick=()=>{if(wTimer){wStop();return}stop();if(w>=phase().m)w=0;$("wPlay").textContent="Pause";
-  wTimer=setInterval(()=>{if(w>=phase().m){wStop();return}setW(w+1)},phase().m>60?150:700)};
+$("wPlay").onclick=()=>{if(wTimer){wStop();return}stop();if(w>=phase().m&&wd===null){w=0;wd=null}$("wPlay").textContent="Pause";
+  wTimer=setInterval(()=>{if(!dNext())wStop()},800)};
 $("ledger").addEventListener("click",e=>{const r=e.target.closest("tr[data-w]");if(r){wStop();setW(+r.dataset.w)}});
 document.querySelectorAll("#cols .chip").forEach(b=>b.onclick=()=>{
   const on=b.getAttribute("aria-pressed")==="true";
