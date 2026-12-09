@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boosting Builder: Full Data</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday classroom tool: calm, exact, readable from the back of the room
+   IDEA a training log and a map of California: watch the model's mistakes fade, region by region, as trees are added
+   PICTURE the live error curve beside a map of validation houses coloured by how far off each one is
+   COLOUR same family as the small Boosting Builder: deep teal lead, blue = guessed too low, coral = guessed too high, gold = validation, plum = test
+   TYPE Manrope 800 titles + Manrope text
+   LAYOUT laptop: curve + map, then inside a tree + columns used, then one house, then the final test; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#12201f,#e5eeee);--soft:light-dark(#5a6b6b,#9db1b1);--line:light-dark(#d6e0e0,#273838);--panel:light-dark(#f2f7f7,#132022);--boost:light-dark(#0b5f6b,#4cc3cf);--on-boost:light-dark(#fff,#071214);--up:light-dark(#2459c4,#7fa8ff);--down:light-dark(#cf3f37,#ff7a6d);--valc:light-dark(#8a6d00,#e0c04a);--testc:light-dark(#6b4a5e,#d3a9c4);--pick:light-dark(#fff3c4,#3b3413)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:20px max(4vw,16px)}
+header.band{background:var(--boost);color:var(--on-boost);padding-block:18px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800}
+header p{margin:6px 0 0;max-width:80ch}
+header a{color:inherit}
+h2{font-size:20px;margin:0 0 8px;font-weight:800}
+h3{font-size:17px;margin:0 0 4px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.9em}
+.controls{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end;background:var(--panel);border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
+.ctl b{color:var(--ink);font-size:15px}
+.ctl small{font-size:13px;font-family:ui-monospace,Menlo,monospace;color:var(--soft);margin-top:-4px}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}
+input[type=range]{width:100%;accent-color:var(--boost);min-height:32px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border-radius:999px;min-height:40px;padding:4px 12px;font-weight:600;font-size:14px}
+.chip[aria-pressed=true]{background:var(--boost);border-color:var(--boost);color:var(--on-boost)}
+.chip small{display:block;font-family:ui-monospace,Menlo,monospace;font-weight:400;font-size:11px;opacity:.8;line-height:1.1}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--boost);border-color:var(--boost);color:var(--on-boost)}
+button.pulse{box-shadow:0 0 0 4px var(--pick)}
+button:hover{border-color:var(--boost)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--boost);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.status{font-size:16px;padding-block:14px 4px;max-width:110ch;min-height:3.4em}
+.status b{color:var(--boost)}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:0 max(4vw,16px)}
+.bar i{display:block;height:100%;width:0;background:var(--boost)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.grid75{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:24px}
+.box{border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.fig{position:relative;min-height:340px}
+.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.fig.map{min-height:460px;cursor:crosshair}
+.fig.small{min-height:230px}
+svg text{font-family:Manrope,system-ui,sans-serif}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--soft);margin:8px 0 0;align-items:center}
+.sw{display:inline-block;width:14px;height:4px;border-radius:2px;background:var(--c);margin-right:6px;vertical-align:3px}
+.grad{display:inline-block;width:120px;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--down),var(--panel),var(--up));vertical-align:-1px;margin:0 6px;border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.stat span{display:block;font-size:13px;color:var(--soft)}
+.stat b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stat small{display:block;font-size:12px;color:var(--soft)}
+.kctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.kctl label{flex:1 1 200px}
+.note{font-size:14px;color:var(--soft)}
+.hide{display:none!important}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+th{font-size:13px;color:var(--soft);font-weight:600;vertical-align:bottom;white-space:normal;line-height:1.2}
+th:first-child,td:first-child{text-align:left}
+thead th{position:sticky;top:0;background:var(--bg);z-index:1}
+tr.sel td{background:var(--pick)}
+.tablebox{max-height:300px;overflow:auto;background:var(--bg)}
+.pos{color:var(--up);font-weight:700}.neg{color:var(--down);font-weight:700}
+.imp{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.2em;gap:6px 10px;align-items:center;font-size:15px}
+.imp .track{height:16px;border-radius:4px;background:var(--line);overflow:hidden}
+.imp .track i{display:block;height:100%;background:var(--boost)}
+.imp span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.imp small{display:block;font-family:ui-monospace,Menlo,monospace;color:var(--soft);font-size:11px}
+.readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.readout div{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg)}
+.readout span{display:block;font-size:13px;color:var(--soft)}
+.readout b{display:block;font-size:clamp(19px,2.2vw,24px);line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.final{border:2px solid var(--testc);border-radius:12px;padding:14px 16px}
+.final h2{color:var(--testc)}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;margin:8px 0}
+.warn{color:var(--down);font-weight:600}
+.big{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.board{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 3.6em;gap:8px 12px;align-items:center;margin-top:10px;font-size:15px}
+.board .track{height:22px;border-radius:5px;background:var(--line);overflow:hidden}
+.board .track i{display:block;height:100%;background:var(--soft)}
+.board .you .track i{background:var(--testc)}
+.board .you{font-weight:800}
+.board span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#treeSvg{display:block}
+.zoom{position:absolute;left:10px;top:10px;display:flex;gap:6px;align-items:center;z-index:2}.zoom button{min-width:44px;padding:6px 10px;font-size:18px;line-height:1}.zoom #zReset{font-size:14px}.fig.map canvas{touch-action:none}
+.swatch{position:absolute;width:0;height:0;overflow:hidden}
+@media(max-width:900px){.grid2,.grid75{grid-template-columns:minmax(0,1fr)}.btns{margin-left:0}.board{grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.4em}}
+@media(max-width:600px){.fig.map{min-height:380px}.readout b{font-size:18px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Boosting Builder: Full Data</h1>
+  <p>All 20,640 California neighborhoods from notebook 17, split like the unit: 12,384 fit houses, 4,128 validation houses, 4,128 test houses locked for one final test. Train hundreds of real-size trees in a few seconds and watch where the model's mistakes go. New to boosting? Start with the step-by-step <a href="boosting-builder.html">Boosting Builder</a>.</p>
+</header>
+
+<section class="band controls" aria-label="Boosting settings">
+  <label class="ctl" for="preset"><b>Quick settings</b>
+    <select id="preset">
+      <option value="custom">Custom</option>
+      <option value="nb17" selected>Notebook 17 (300 trees, 0.05, depth 3)</option>
+      <option value="keep">Keep going (1,000 trees)</option>
+      <option value="deep">Deeper trees (depth 6, 0.1)</option>
+      <option value="full">Full-size steps (learning rate 1.0)</option>
+      <option value="sk">scikit-learn defaults</option>
+      <option value="inc">Income only</option>
+      <option value="noloc">No location</option>
+    </select></label>
+  <div class="ctl"><b>Columns the trees may ask about</b><div class="chips" id="cols"></div></div>
+  <label class="ctl" for="lr"><b>Learning rate</b><small>learning_rate</small>
+    <select id="lr"><option>0.01</option><option selected>0.05</option><option>0.1</option><option>0.2</option><option>0.5</option><option>1.0</option></select></label>
+  <label class="ctl" for="depth"><b>Tree depth</b><small>max_depth</small>
+    <select id="depth"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></label>
+  <label class="ctl" for="leaf"><b>Fewest houses per leaf</b><small>min_samples_leaf</small>
+    <select id="leaf"><option selected>1</option><option>5</option><option>20</option><option>50</option><option>200</option></select></label>
+  <label class="ctl" for="ntrees"><b>Trees</b><small>n_estimators</small>
+    <select id="ntrees"><option>50</option><option>100</option><option selected>300</option><option>500</option><option>1000</option></select></label>
+  <div class="btns"><button id="train" type="button" class="main">Train</button><button id="stop" type="button" disabled>Stop</button></div>
+</section>
+<p class="band status" id="status" aria-live="polite">Loading 20,640 houses…</p>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+
+<section class="band grid2">
+  <div>
+    <h2>Error as trees are added</h2>
+    <div class="stats" id="stats"></div>
+    <div class="box fig" id="eBox"><svg id="echart" role="img" aria-label="Error on fit and validation houses by number of trees"></svg></div>
+    <div class="legend">
+      <span><span class="sw" style="--c:var(--boost)"></span>fit houses <code>X_fit</code></span>
+      <span><span class="sw" style="--c:var(--valc)"></span>validation houses <code>X_val</code></span>
+      <span>dotted line = the trees you're looking at</span>
+    </div>
+  </div>
+  <div>
+    <h2>Where the model is wrong</h2>
+    <div class="kctl">
+      <label class="note" for="kRange" id="kLabel">Trees to look at</label>
+      <button id="kPlay" type="button">Play</button>
+      <button id="kBest" type="button">Lowest validation</button>
+    </div>
+    <input type="range" id="kRange" min="0" max="0" value="0" aria-label="Number of trees to look at">
+    <div class="box fig map" id="mBox"><canvas id="map" role="img" aria-label="Map of validation houses coloured by residual"></canvas><div class="zoom"><button id="zIn" type="button" aria-label="Zoom in">+</button><button id="zOut" type="button" aria-label="Zoom out">−</button><button id="zReset" type="button">Reset</button><span id="zoomLbl" class="note"></span></div></div>
+    <div class="legend"><span>guessed too high <span class="grad"></span> guessed too low</span><span>Each dot is a validation house. Click one to follow it. Scroll to zoom, drag to move.</span></div>
+  </div>
+</section>
+
+<section class="band grid75">
+  <div>
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><h2 id="tTitle">Inside a tree</h2><span class="note" id="tSub"></span></div>
+    <div class="box scroll" style="background:var(--bg)"><svg id="treeSvg" role="img" aria-label="The tree you're looking at"></svg></div>
+    <p class="note" id="tNote"></p>
+    <h3 style="margin-top:12px">Top question of each tree</h3>
+    <p class="note" style="margin:0 0 6px">Each tree's first question is the model's biggest blind spot at that moment. Newest first.</p>
+    <div class="box tablebox"><table id="tops"></table></div>
+    <p class="note" id="topCount"></p>
+  </div>
+  <div>
+    <h2>Which columns the trees use</h2>
+    <p class="note" style="margin-top:0">How much each column cut the error, added up over the trees you're looking at. This is <code>feature_importances_</code>.</p>
+    <div class="imp" id="imp"></div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel);border-block:1px solid var(--line)">
+  <h2>Follow one validation house</h2>
+  <p class="note" id="fSub" style="margin:0"></p>
+  <div class="grid2" style="margin-top:6px">
+    <div>
+      <div class="readout" id="readout"></div>
+      <div class="box fig small" id="fBox" style="background:var(--bg)"><svg id="fchart" role="img" aria-label="This house's prediction after each tree"></svg></div>
+      <div class="row"><button id="rand" type="button">Random validation house</button><button id="worst" type="button">Worst-predicted house</button></div>
+    </div>
+    <div class="box tablebox" style="max-height:360px"><table id="ledger"></table></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="final">
+    <h2>Final test: once, at the very end</h2>
+    <p class="note" style="margin:0">Choose settings and a number of trees by looking at validation error. Then retrain on fit + validation together (<code>X_train</code>, 16,512 houses) and score the 4,128 test houses once.</p>
+    <div class="row">
+      <label class="ctl" for="ftrees"><b>Trees to use</b><small>n_estimators</small><select id="ftrees"></select></label>
+      <button id="runTest" type="button">Retrain and test once</button>
+    </div>
+    <div id="testOut" aria-live="polite"></div>
+  </div>
+</section>
+
+<p class="band note">Data: the California housing data from notebooks 12–18 (1990 census; each row is a neighborhood's median home value, in $ thousands here). Split like the unit: 20% test with <code>train_test_split(test_size=0.2, random_state=1)</code>, then 25% of the rest for validation (<code>random_state=1</code>). This copy comes from the same census file as notebook 18's CSV; 207 neighborhoods are missing bedrooms there, so they get the median, and numbers can differ from the notebook in the last decimal. Error = RMSE. "Error removed" = (std of all prices − RMSE) ÷ std, the unit's measure; std = $115.4k. The math follows scikit-learn's <code>GradientBoostingRegressor</code> (checked: the same settings give validation RMSE within $0.03k of scikit-learn). Scoreboard values for the tree and forest come from notebooks 12, 12.5 and 13 on the same test split. See also: <a href="boosting-builder.html">Boosting Builder</a> · <a href="forest-builder-full.html">Forest Builder: Full Data</a> · <a href="search-builder.html">Search Builder</a>.</p>
+<span class="swatch" id="swUp" style="color:var(--up)"></span><span class="swatch" id="swDown" style="color:var(--down)"></span><span class="swatch" id="swPanel" style="color:var(--panel)"></span><span class="swatch" id="swInk" style="color:var(--ink)"></span><span class="swatch" id="swBoost" style="color:var(--boost)"></span><span class="swatch" id="swBg" style="color:var(--bg)"></span>
+<script>
+{
+/* Gradient boosting for squared error, same steps as scikit-learn's GradientBoostingRegressor
+   (init = mean, each tree fit to residuals, exact best split, leaf value = mean residual).
+   Data is column-major: X[f] is a Float64Array over all rows. */
+function makeSet(X,y,rows,cols){
+  const n=rows.length,Xl=[],order=[];
+  for(const f of cols){const a=new Float64Array(n);for(let j=0;j<n;j++)a[j]=X[f][rows[j]];Xl.push(a);
+    const o=new Int32Array(n);for(let j=0;j<n;j++)o[j]=j;o.sort((p,q)=>a[p]-a[q]||p-q);order.push(o)}
+  const yl=new Float64Array(n);for(let j=0;j<n;j++)yl[j]=y[rows[j]];
+  return {n,Xl,order,yl,rows,cols};
+}
+/* one regression tree on residuals res; returns {feat,thr,left,right,val,cnt,gain,depth} arrays + leafOf per row */
+function fitTree(D,res,maxD,minLeaf){
+  const n=D.n,F=D.cols.length,feat=[],thr=[],left=[],right=[],val=[],cnt=[],gain=[],depth=[];
+  const nodeOf=new Int32Array(n);
+  let S=0;for(let j=0;j<n;j++)S+=res[j];
+  const add=(s,c,d)=>{feat.push(-1);thr.push(0);left.push(-1);right.push(-1);val.push(s/c);cnt.push(c);gain.push(0);depth.push(d);return feat.length-1};
+  const sums=[S];add(S,n,0);
+  let level=[0];
+  for(let d=0;d<maxD&&level.length;d++){
+    const act=level.filter(nd=>cnt[nd]>=2*minLeaf&&cnt[nd]>=2);
+    if(!act.length)break;
+    const slot=new Int32Array(feat.length).fill(-1);act.forEach((nd,s)=>slot[nd]=s);
+    const A=act.length,bG=new Float64Array(A).fill(-1),bF=new Int32Array(A).fill(-1),bT=new Float64Array(A);
+    const aS=new Float64Array(A),aN=new Int32Array(A),last=new Float64Array(A);
+    for(let fi=0;fi<F;fi++){
+      const x=D.Xl[fi],o=D.order[fi];aS.fill(0);aN.fill(0);
+      for(let k=0;k<n;k++){
+        const j=o[k],s=slot[nodeOf[j]];if(s<0)continue;
+        const v=x[j],c=aN[s];
+        if(c>0&&v>last[s]&&c>=minLeaf){
+          const N=cnt[act[s]],r=N-c;
+          if(r>=minLeaf){const sl=aS[s],sr=sums[act[s]]-sl,g=sl*sl/c+sr*sr/r-sums[act[s]]*sums[act[s]]/N;
+            if(g>bG[s]+1e-9){bG[s]=g;bF[s]=fi;let t=(last[s]+v)/2;if(t===v)t=last[s];bT[s]=t}}
+        }
+        aS[s]+=res[j];aN[s]=c+1;last[s]=v;
+      }
+    }
+    const next=[],Lid=new Int32Array(A).fill(-1),Rid=new Int32Array(A);
+    for(let s=0;s<A;s++){if(bF[s]<0||bG[s]<=1e-9)continue;const nd=act[s];
+      feat[nd]=bF[s];thr[nd]=bT[s];gain[nd]=bG[s];
+      Lid[s]=add(0,1,d+1);Rid[s]=add(0,1,d+1);sums.push(0,0);cnt[Lid[s]]=0;cnt[Rid[s]]=0;left[nd]=Lid[s];right[nd]=Rid[s];next.push(Lid[s],Rid[s])}
+    if(!next.length)break;
+    for(let j=0;j<n;j++){const s=slot[nodeOf[j]];if(s<0||Lid[s]<0)continue;
+      const nd=act[s],c=D.Xl[feat[nd]][j]<=thr[nd]?Lid[s]:Rid[s];nodeOf[j]=c;sums[c]+=res[j];cnt[c]++}
+    for(const c of next)val[c]=sums[c]/cnt[c];
+    level=next;
+  }
+  return {feat:Int32Array.from(feat),thr:Float64Array.from(thr),left:Int32Array.from(left),right:Int32Array.from(right),val:Float64Array.from(val),cnt:Int32Array.from(cnt),gain:Float64Array.from(gain),depth:Int32Array.from(depth),leafOf:nodeOf,cols:D.cols};
+}
+/* route a global row through a tree; returns leaf node id */
+function route(t,X,row){let nd=0;while(t.left[nd]>=0)nd=X[t.cols[t.feat[nd]]][row]<=t.thr[nd]?t.left[nd]:t.right[nd];return nd}
+function rmse(y,rows,p){let s=0;for(let i=0;i<rows.length;i++){const e=y[rows[i]]-p[i];s+=e*e}return Math.sqrt(s/rows.length)}
+/* trainer that builds a few trees per call, so the page can stay responsive */
+function makeTrainer(X,y,fitRows,evalRows,s,keepEvalPreds){
+  const D=makeSet(X,y,fitRows,s.cols),n=D.n;let f0=0;for(let j=0;j<n;j++)f0+=D.yl[j];f0/=n;
+  const p=new Float64Array(n).fill(f0),res=new Float64Array(n),pe=new Float64Array(evalRows.length).fill(f0);
+  const T={f0,trees:[],eFit:[],eEval:[],evalHist:null,done:false};
+  {let a=0;for(let j=0;j<n;j++){const e=D.yl[j]-f0;a+=e*e}T.eFit=[Math.sqrt(a/n)]}
+  T.eEval=[rmse(y,evalRows,pe)];
+  if(keepEvalPreds){T.evalHist=new Float32Array(evalRows.length*(s.n+1));T.evalHist.set(pe,0)}
+  T.step=(k)=>{
+    for(let q=0;q<k&&T.trees.length<s.n;q++){
+      for(let j=0;j<n;j++)res[j]=D.yl[j]-p[j];
+      const t=fitTree(D,res,s.depth,s.leaf);
+      let a=0;for(let j=0;j<n;j++){p[j]+=s.lr*t.val[t.leafOf[j]];const e=D.yl[j]-p[j];a+=e*e}
+      T.eFit.push(Math.sqrt(a/n));
+      for(let i=0;i<evalRows.length;i++)pe[i]+=s.lr*t.val[route(t,X,evalRows[i])];
+      T.eEval.push(rmse(y,evalRows,pe));
+      if(T.evalHist)T.evalHist.set(pe,(T.trees.length+1)*evalRows.length);
+      delete t.leafOf;T.trees.push(t);
+    }
+    T.done=T.trees.length>=s.n;return T.done;
+  };
+  T.predRow=(X,row,k)=>{let v=f0;for(let i=0;i<k;i++)v+=s.lr*T.trees[i].val[route(T.trees[i],X,row)];return v};
+  return T;
+}
+
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const COLS=[
+  {code:"MedInc",name:"income",v:x=>"$"+Math.round(x*10000).toLocaleString(),t:x=>"$"+Math.round(x*10000).toLocaleString()},
+  {code:"HouseAge",name:"house age",v:x=>x+" yrs",t:x=>x.toFixed(1)+" yrs"},
+  {code:"AveRooms",name:"rooms",v:x=>x.toFixed(1),t:x=>x.toFixed(3)},
+  {code:"AveBedrms",name:"bedrooms",v:x=>x.toFixed(2),t:x=>x.toFixed(3)},
+  {code:"Population",name:"population",v:x=>Math.round(x).toLocaleString(),t:x=>x.toLocaleString()},
+  {code:"AveOccup",name:"people per home",v:x=>x.toFixed(2),t:x=>x.toFixed(3)},
+  {code:"Latitude",name:"latitude",v:x=>x.toFixed(2),t:x=>x.toFixed(3)},
+  {code:"Longitude",name:"longitude",v:x=>x.toFixed(2),t:x=>x.toFixed(3)}];
+const ALL=[0,1,2,3,4,5,6,7];
+const PRESETS={nb17:{cols:ALL,n:300,lr:"0.05",depth:3,leaf:1},keep:{cols:ALL,n:1000,lr:"0.05",depth:3,leaf:1},deep:{cols:ALL,n:300,lr:"0.1",depth:6,leaf:1},full:{cols:ALL,n:300,lr:"1.0",depth:6,leaf:1},sk:{cols:ALL,n:100,lr:"0.1",depth:3,leaf:1},inc:{cols:[0],n:300,lr:"0.05",depth:3,leaf:1},noloc:{cols:[0,1,2,3,4,5],n:300,lr:"0.05",depth:3,leaf:1}};
+const NOTES={nb17:"Notebook 17's settings. Is the validation line done falling at 300 trees?",keep:"Same as notebook 17, but 1,000 trees. Takes about 10 seconds.",deep:"Deeper trees, bigger steps: each tree can find more detailed patterns.",full:"Each tree applies its whole correction. Watch the two lines split apart.",sk:"What you get from GradientBoostingRegressor() with no settings.",inc:"One column only, like the very first regression tree.",noloc:"Latitude and longitude turned off. Watch the map."};
+const STD=115.39;
+const BOARD=[["One regression tree (notebook 12)",26.9],["Tuned tree (notebook 12.5)",49.3],["Random forest (notebook 13)",56.3]];
+let X,y,F,V,T,S=null,TR=null,K=0,sel=0,raf=null,kTimer=null,FT=null,FTrun=null,stale=false;
+const money=v=>`$${v.toFixed(1)}k`;
+const smoney=v=>{if(Math.abs(v)<0.05)v=0;return (v>=0?"+":"−")+money(Math.abs(v))};
+
+/* ---------- controls ---------- */
+$("cols").innerHTML=COLS.map((c,i)=>`<button type="button" class="chip" data-c="${i}" aria-pressed="true">${c.name}<small>${c.code}</small></button>`).join("");
+function readS(){return{cols:[...document.querySelectorAll("#cols .chip")].filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>+b.dataset.c),lr:+$("lr").value,depth:+$("depth").value,leaf:+$("leaf").value,n:+$("ntrees").value}}
+function applyPreset(p){document.querySelectorAll("#cols .chip").forEach(b=>b.setAttribute("aria-pressed",String(p.cols.includes(+b.dataset.c))));$("lr").value=p.lr;$("depth").value=p.depth;$("leaf").value=p.leaf;$("ntrees").value=String(p.n)}
+const markStale=()=>{stale=true;$("train").classList.add("pulse");$("preset").value="custom";status(`<b>Settings changed.</b> Press <b>Train</b> to build a new model with them.`)};
+document.querySelectorAll("#cols .chip").forEach(b=>b.onclick=()=>{const on=b.getAttribute("aria-pressed")==="true";if(on&&document.querySelectorAll('#cols .chip[aria-pressed=true]').length===1)return;b.setAttribute("aria-pressed",String(!on));markStale()});
+["lr","depth","leaf","ntrees"].forEach(id=>$(id).onchange=markStale);
+$("preset").onchange=()=>{const p=PRESETS[$("preset").value];if(p){applyPreset(p);train()}};
+$("train").onclick=()=>train();
+$("stop").onclick=()=>{if(raf){cancelAnimationFrame(raf);raf=null;finish(true)}};
+function status(h){$("status").innerHTML=h}
+
+/* ---------- data ---------- */
+async function load(){
+  const res=await fetch("boosting-data.csv");
+  let text;
+  if(res.body&&res.body.getReader){const rd=res.body.getReader(),parts=[];let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;status(`Loading 20,640 houses… ${(got/1e6).toFixed(1)} MB`);$("prog").style.width=Math.min(100,got/1.1e6*100)+"%"}
+    text=new TextDecoder().decode(await new Blob(parts).arrayBuffer());
+  }else text=await res.text();
+  const L=text.trim().split("\n"),N=L.length-1;X=ALL.map(()=>new Float64Array(N));y=new Float64Array(N);const f=[],v=[],t=[];
+  for(let i=0;i<N;i++){const c=L[i+1].split(",");for(let k=0;k<8;k++)X[k][i]=+c[k+1];y[i]=+c[9];(c[0]==="F"?f:c[0]==="V"?v:t).push(i)}
+  F=Int32Array.from(f);V=Int32Array.from(v);T=Int32Array.from(t);
+  let w=0;for(let i=0;i<V.length;i++)if(Math.abs(y[V[i]]-200)<Math.abs(y[V[w]]-200)&&X[0][V[i]]>3)w=i;sel=w;
+  train();
+}
+
+/* ---------- training ---------- */
+function train(){
+  if(raf)cancelAnimationFrame(raf);
+  S=readS();stale=false;$("train").classList.remove("pulse");FT=null;
+  TR=makeTrainer(X,y,F,V,S,true);K=0;$("stop").disabled=false;$("train").disabled=true;
+  const t0=performance.now();
+  const tick=()=>{const a=performance.now();while(!TR.step(1)&&performance.now()-a<35);
+    const m=TR.trees.length;$("prog").style.width=(m/S.n*100)+"%";K=m;
+    status(`<b>Training…</b> ${m} of ${S.n} trees · error on fit houses ${money(TR.eFit[m])} · error on validation houses ${money(TR.eEval[m])}`);
+    drawErr();
+    if(TR.done){raf=null;finish(false,(performance.now()-t0)/1000)}else raf=requestAnimationFrame(tick)};
+  raf=requestAnimationFrame(tick);
+}
+function finish(stopped,sec){
+  $("stop").disabled=true;$("train").disabled=false;
+  const m=TR.trees.length,b=best(m);K=m;
+  $("kRange").max=m;
+  $("ftrees").innerHTML=Array.from({length:m+1},(_,i)=>`<option value="${i}">${i===0?"0 (just the average)":i}${i===b?" (lowest validation error)":""}</option>`).join("");$("ftrees").value=String(b);
+  const note=NOTES[$("preset").value]||"";
+  status((stopped?`<b>Stopped at ${m} trees.</b> `:`<b>Trained ${m} trees${sec?` in ${sec.toFixed(1)} s`:""}.</b> `)+`Error on fit houses ${money(TR.eFit[m])}, on validation houses ${money(TR.eEval[m])}. `+(b===0?`No number of trees beat guessing the average on validation houses.`:b>=m-2&&m>=50?`Validation error was still falling at the last tree: this model isn't finished learning.`:`Validation error was lowest at tree ${b} (${money(TR.eEval[b])}), then crept up.`)+(note?` <span class="note">${esc(note)}</span>`:""));
+  render();
+}
+const best=m=>{let b=0;for(let i=1;i<=m;i++)if(TR.eEval[i]<TR.eEval[b]-1e-9)b=i;return b};
+const pct=e=>(STD-e)/STD*100;
+const predV=(i,k)=>TR.evalHist[k*V.length+i];
+
+/* ---------- rendering ---------- */
+function render(){if(!TR)return;$("kRange").value=K;$("kLabel").textContent=K===0?"Trees to look at: 0 (just the average)":`Trees to look at: ${K} of ${TR.trees.length}`;drawErr();drawMap();drawTree();drawTops();drawImp();drawFollow();drawFinal()}
+function drawErr(){
+  if(!TR)return;const m=TR.trees.length,k=Math.min(K,m),b=best(m);
+  const tiles=[["Trees",k,`looking at ${k} of ${S.n}`],["Error on fit houses",money(TR.eFit[k]),"X_fit"],["Error on validation houses",money(TR.eEval[k]),"X_val"],["Error removed",pct(TR.eEval[k]).toFixed(1)+"%","validation, unit's measure"],["Lowest validation",b===0?"0 trees":`tree ${b}`,money(TR.eEval[b])]];
+  $("stats").innerHTML=tiles.map(t=>`<div class="stat"><span>${t[0]}</span><b>${esc(t[1])}</b><small>${esc(t[2])}</small></div>`).join("");
+  const s=$("echart"),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const pad={l:56,r:16,t:16,b:36},N=S.n,stp=20,hi=Math.ceil(Math.max(TR.eFit[0],TR.eEval[0])*1.03/stp)*stp;
+  const Xs=i=>pad.l+i/N*(W-pad.l-pad.r),Ys=v=>H-pad.b-v/hi*(H-pad.t-pad.b);
+  let g="";
+  for(let v=0;v<=hi;v+=stp)g+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Ys(v)}" y2="${Ys(v)}" stroke="var(--line)"/><text x="${pad.l-6}" y="${Ys(v)+4}" text-anchor="end" font-size="12" fill="var(--soft)">$${v}k</text>`;
+  (W<520?[0,N]:[0,N/4,N/2,3*N/4,N]).forEach(v=>g+=`<text x="${Xs(v)}" y="${H-14}" text-anchor="middle" font-size="12" fill="var(--soft)">${Math.round(v)}</text>`);
+  g+=`<text x="${W-pad.r}" y="${H-1}" text-anchor="end" font-size="12" fill="var(--soft)">trees</text>`;
+  const pl=(a,c,d)=>{let p="";const step=Math.max(1,Math.floor(a.length/600));for(let i=0;i<a.length;i+=step)p+=(i?"L":"M")+Xs(i).toFixed(1)+","+Ys(a[i]).toFixed(1);const L=a.length-1;p+="L"+Xs(L).toFixed(1)+","+Ys(a[L]).toFixed(1);return `<path d="${p}" fill="none" stroke="${c}" stroke-width="3" ${d?'stroke-dasharray="7 5"':""}/>`};
+  g+=pl(TR.eFit,"var(--boost)")+pl(TR.eEval,"var(--valc)",1);
+  if(!raf){g+=`<line x1="${Xs(k)}" x2="${Xs(k)}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--ink)" stroke-dasharray="2 4"/>`;
+    if(m>0){const yv=Ys(TR.eEval[b]),rx=Xs(b)>W-200;g+=`<circle cx="${Xs(b)}" cy="${yv}" r="6" fill="var(--valc)" stroke="var(--bg)" stroke-width="2"/><text x="${Xs(b)+(rx?-10:10)}" y="${yv-12}" text-anchor="${rx?"end":"start"}" font-size="13" font-weight="700" fill="var(--ink)" paint-order="stroke" stroke="var(--panel)" stroke-width="4">lowest validation: ${b===0?"0 trees":"tree "+b}</text>`}}
+  s.innerHTML=g;
+}
+const col=id=>getComputedStyle($(id)).color;
+const rgb=c=>c.match(/[\d.]+/g).slice(0,3).map(Number);
+function drawMap(){
+  const cv=$("map"),box=$("mBox"),W=box.clientWidth,H=box.clientHeight;if(!W||!TR)return;
+  const dpr=window.devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+  const lo0=-124.5,lo1=-114.1,la0=32.4,la1=42.1,kx=Math.cos(37.2*Math.PI/180);
+  const sc=Math.min((W-24)/((lo1-lo0)*kx),(H-24)/(la1-la0)),ox=(W-(lo1-lo0)*kx*sc)/2,oy=(H-(la1-la0)*sc)/2;
+  const bx=lo=>ox+(lo-lo0)*kx*sc,by=la=>oy+(la1-la)*sc;
+  if(VIEW.vx==null){VIEW.vx=W/2;VIEW.vy=H/2}VIEW.W=W;VIEW.H=H;
+  const z=VIEW.z,px=lo=>(bx(lo)-VIEW.vx)*z+W/2,py=la=>(by(la)-VIEW.vy)*z+H/2,rs=Math.min(2.2,Math.sqrt(z));
+  const up=rgb(col("swUp")),dn=rgb(col("swDown")),pn=rgb(col("swPanel"));
+  const k=Math.min(K,TR.trees.length),order=Array.from(V.keys()).map(i=>[i,Math.abs(y[V[i]]-predV(i,k))]).sort((a,b)=>a[1]-b[1]);
+  for(const [i,a] of order){const r=y[V[i]]-predV(i,k),t=Math.min(1,Math.abs(r)/150),e=r>=0?up:dn;
+    c.fillStyle=`rgb(${pn.map((p,j)=>Math.round(p+(e[j]-p)*(0.25+0.75*t))).join(",")})`;
+    c.beginPath();c.arc(px(X[7][V[i]]),py(X[6][V[i]]),(2.4+2*t)*rs,0,6.283);c.fill()}
+  const si=V[sel];c.strokeStyle=col("swInk");c.lineWidth=3;c.beginPath();c.arc(px(X[7][si]),py(X[6][si]),9,0,6.283);c.stroke();
+  c.fillStyle=col("swInk");c.font="700 13px Manrope,system-ui,sans-serif";
+  [["San Francisco",-122.42,37.77],["Los Angeles",-118.24,34.05],["San Diego",-117.16,32.72],["Sacramento",-121.49,38.58],["Fresno",-119.79,36.74]].forEach(([n,lo,la])=>{const x=px(lo),yy=py(la);c.lineWidth=4;c.strokeStyle=col("swBg");c.strokeText(n,x+8,yy+4);c.fillText(n,x+8,yy+4)});
+  c.font="600 14px Manrope,system-ui,sans-serif";const lab=`validation error ${money(TR.eEval[k])}`,lw=c.measureText(lab).width;c.fillStyle=col("swPanel");c.fillRect(W-lw-20,6,lw+14,24);c.fillStyle=col("swInk");c.fillText(lab,W-12-lw,22);
+  $("zoomLbl").textContent=z>1.01?`${z.toFixed(1)}×`:"";
+  cv._pick=(mx,my)=>{let bi=-1,bd=196;for(let i=0;i<V.length;i++){const dx=px(X[7][V[i]])-mx,dy=py(X[6][V[i]])-my,d=dx*dx+dy*dy;if(d<bd){bd=d;bi=i}}return bi};
+}
+function nodeQ(t,nd){const c=t.cols[t.feat[nd]];return `${COLS[c].name} ≤ ${COLS[c].t(t.thr[nd])}`}
+function drawTree(){
+  const s=$("treeSvg"),k=Math.min(K,TR.trees.length);
+  if(k===0){$("tTitle").textContent="Inside a tree";$("tSub").textContent="";s.setAttribute("width",320);s.setAttribute("height",100);s.setAttribute("viewBox","0 0 320 100");
+    s.innerHTML=`<rect x="20" y="15" width="280" height="70" rx="10" fill="var(--bg)" stroke="var(--boost)" stroke-width="2"/><text x="160" y="45" text-anchor="middle" font-size="15" font-weight="800" fill="var(--ink)">0 trees = the average</text><text x="160" y="68" text-anchor="middle" font-size="14" fill="var(--soft)">every house: ${money(TR.f0)}</text>`;$("tNote").textContent="Move the slider to look inside a tree.";return}
+  const t=TR.trees[k-1],SHOW=3;
+  $("tTitle").textContent=`Inside tree ${k}`;
+  const leaves=[...t.feat.keys()].filter(n=>t.left[n]<0).length;
+  $("tSub").textContent=`${leaves} leaves · deepest level ${Math.max(...t.depth)} · learning_rate ${S.lr}`;
+  // lay out the first SHOW levels; anything below becomes a stub
+  const show=[],stub=new Set();let x=0;
+  const place=nd=>{show.push(nd);if(t.left[nd]<0){t._x=t._x||{};t._x[nd]=x++;return t._x[nd]}if(t.depth[nd]>=SHOW){stub.add(nd);t._x=t._x||{};t._x[nd]=x++;return t._x[nd]}const a=place(t.left[nd]),b=place(t.right[nd]);t._x[nd]=(a+b)/2;return t._x[nd]};
+  t._x={};place(0);
+  const path=new Set();{let nd=0;path.add(0);while(t.left[nd]>=0){nd=X[t.cols[t.feat[nd]]][V[sel]]<=t.thr[nd]?t.left[nd]:t.right[nd];path.add(nd)}}
+  const BW=150,GX=12,LH=92,NH=64,LFH=74,W=Math.max(320,x*(BW+GX)+GX),H=Math.min(SHOW,Math.max(...show.map(n=>t.depth[n])))*LH+LFH+20;
+  const cx=n=>GX+t._x[n]*(BW+GX)+BW/2,cy=n=>10+t.depth[n]*LH;let g="";
+  show.forEach(n=>{if(t.left[n]>=0&&!stub.has(n))[t.left[n],t.right[n]].forEach((ch,j)=>{const on=path.has(n)&&path.has(ch);g+=`<path d="M${cx(n)},${cy(n)+NH}C${cx(n)},${cy(n)+NH+18} ${cx(ch)},${cy(ch)-18} ${cx(ch)},${cy(ch)}" fill="none" stroke="${on?"var(--ink)":"var(--line)"}" stroke-width="${on?3:2}"/><text x="${(cx(n)+cx(ch))/2+(j?8:-8)}" y="${(cy(n)+NH+cy(ch))/2}" text-anchor="${j?"start":"end"}" font-size="12" fill="var(--soft)">${j?"no":"yes"}</text>`})});
+  show.forEach(n=>{const xx=cx(n)-BW/2,yy=cy(n),on=path.has(n),c=t.val[n]>=0?"var(--up)":"var(--down)";
+    if(stub.has(n)){g+=`<rect x="${xx}" y="${yy}" width="${BW}" height="${NH}" rx="8" fill="var(--panel)" stroke="${on?"var(--ink)":"var(--line)"}" stroke-dasharray="5 4" stroke-width="${on?2.5:1.5}"/><text x="${xx+BW/2}" y="${yy+22}" text-anchor="middle" font-size="13" font-weight="800" fill="var(--ink)">more questions below</text><text x="${xx+BW/2}" y="${yy+40}" text-anchor="middle" font-size="12.5" fill="var(--soft)">${t.cnt[n].toLocaleString()} fit houses</text><text x="${xx+BW/2}" y="${yy+56}" text-anchor="middle" font-size="12.5" fill="var(--soft)">avg residual ${smoney(t.val[n])}</text>`}
+    else if(t.left[n]>=0)g+=`<rect x="${xx}" y="${yy}" width="${BW}" height="${NH}" rx="8" fill="var(--bg)" stroke="${on?"var(--ink)":"var(--line)"}" stroke-width="${on?2.5:1.5}"/><text x="${xx+BW/2}" y="${yy+21}" text-anchor="middle" font-size="13" font-weight="800" fill="var(--ink)">${esc(nodeQ(t,n))}</text><text x="${xx+BW/2}" y="${yy+39}" text-anchor="middle" font-size="12.5" fill="var(--soft)">${t.cnt[n].toLocaleString()} fit houses</text><text x="${xx+BW/2}" y="${yy+56}" text-anchor="middle" font-size="12.5" fill="var(--soft)">avg residual ${smoney(t.val[n])}</text>`;
+    else g+=`<rect x="${xx}" y="${yy}" width="${BW}" height="${LFH}" rx="8" fill="${on?"var(--pick)":"var(--bg)"}" stroke="${c}" stroke-width="${on?4:2}"/><text x="${xx+BW/2}" y="${yy+19}" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--ink)">Leaf · ${t.cnt[n].toLocaleString()} houses</text><text x="${xx+BW/2}" y="${yy+40}" text-anchor="middle" font-size="15" font-weight="800" fill="${c}">${smoney(t.val[n])}</text><text x="${xx+BW/2}" y="${yy+62}" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--boost)">× ${S.lr} = ${smoney(S.lr*t.val[n])}</text>`});
+  const av=s.parentElement.clientWidth-2,f=av>0?Math.min(1,Math.max(.6,av/W)):1;s.setAttribute("width",Math.round(W*f));s.setAttribute("height",Math.round(H*f));s.setAttribute("viewBox",`0 0 ${W} ${H}`);s.innerHTML=g;
+  $("tNote").textContent=`The dark path is the house you're following. Leaf values are average residuals of fit houses, in $ thousands.`+(stub.size?` Only the first ${SHOW} levels are drawn; dashed boxes hide deeper questions.`:"");
+}
+function drawTops(){
+  const k=Math.min(K,TR.trees.length);if(k===0){$("tops").innerHTML="";$("topCount").textContent="";return}
+  const cnt={};let h=`<thead><tr><th>Tree</th><th style="text-align:left">Top question</th><th>Yes side<br>houses · avg residual</th><th>No side<br>houses · avg residual</th></tr></thead><tbody>`;
+  for(let i=1;i<=k;i++){const t=TR.trees[i-1],key=t.left[0]<0?"no split":COLS[t.cols[t.feat[0]]].name;cnt[key]=(cnt[key]||0)+1}
+  const side=(t,n)=>`${t.cnt[n].toLocaleString()} · <span class="${t.val[n]>=0?"pos":"neg"}">${smoney(t.val[n])}</span>`;
+  for(let i=k;i>=Math.max(1,k-199);i--){const t=TR.trees[i-1];h+=`<tr class="${i===k?"sel":""}"><td><b>${i}</b></td><td style="text-align:left">${t.left[0]<0?"no split":esc(nodeQ(t,0))}</td><td>${t.left[0]<0?"—":side(t,t.left[0])}</td><td>${t.left[0]<0?"—":side(t,t.right[0])}</td></tr>`}
+  $("tops").innerHTML=h+"</tbody>";
+  $("topCount").textContent=(k>200?"Showing the newest 200. ":"")+"Top question so far, by column: "+Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([c,n])=>`${c} ${n}`).join(" · ")+".";
+}
+function drawImp(){
+  const k=Math.min(K,TR.trees.length),imp=new Float64Array(8);let used=0;
+  for(let i=0;i<k;i++){const t=TR.trees[i];for(let n=0;n<t.feat.length;n++)if(t.left[n]>=0){imp[t.cols[t.feat[n]]]+=t.gain[n];used++}}
+  const tot=imp.reduce((a,b)=>a+b,0)||1,rows=ALL.map(c=>[c,imp[c]/tot]).sort((a,b)=>b[1]-a[1]);
+  $("imp").innerHTML=k===0?`<p class="note">No trees yet: move the slider.</p>`:rows.map(([c,v])=>`<span>${COLS[c].name}<small>${COLS[c].code}${S.cols.includes(c)?"":" · off"}</small></span><div class="track"><i style="width:${(v*100).toFixed(1)}%"></i></div><span>${v.toFixed(2)}</span>`).join("");
+}
+function drawFollow(){
+  const i=sel,row=V[i],k=Math.min(K,TR.trees.length),a=y[row],p=predV(i,k),m=TR.trees.length;
+  $("fSub").textContent=`Validation house V${i+1} · income ${COLS[0].v(X[0][row])} · ${X[1][row]} years old · ${X[2][row].toFixed(1)} rooms · latitude ${X[6][row].toFixed(2)}, longitude ${X[7][row].toFixed(2)}. Never used to build a tree.`;
+  $("readout").innerHTML=`<div><span>Predicted after ${k} tree${k===1?"":"s"}</span><b style="color:var(--boost)">${money(p)}</b></div><div><span>Actual</span><b>${money(a)}</b></div><div><span>Off by (residual)</span><b class="${a-p>=0?"pos":"neg"}">${smoney(a-p)}</b></div>`;
+  let h=`<thead><tr><th>Tree</th><th>Leaf value (avg residual)</th><th>Nudge (× ${S.lr})</th><th>Prediction after</th><th>Off by</th></tr></thead><tbody>`;
+  const from=Math.max(1,k-299);if(from===1)h+=`<tr><td><b>Start</b></td><td>—</td><td>average</td><td><b>${money(TR.f0)}</b></td><td class="${a-TR.f0>=0?"pos":"neg"}">${smoney(a-TR.f0)}</td></tr>`;
+  for(let j=from;j<=k;j++){const t=TR.trees[j-1],lv=t.val[route(t,X,row)],pj=predV(i,j);h+=`<tr class="${j===k?"sel":""}"><td><b>${j}</b></td><td>${smoney(lv)}</td><td class="${lv>=0?"pos":"neg"}">${smoney(S.lr*lv)}</td><td><b>${money(pj)}</b></td><td class="${a-pj>=0?"pos":"neg"}">${smoney(a-pj)}</td></tr>`}
+  $("ledger").innerHTML=h+"</tbody>";const lb=$("ledger").parentElement;lb.scrollTop=lb.scrollHeight;
+  const s=$("fchart"),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const pad={l:58,r:14,t:14,b:30},N=Math.max(S.n,1),ser=[];for(let j=0;j<=m;j++)ser.push(predV(i,j));
+  const lo=Math.min(...ser,a)-15,hi=Math.max(...ser,a)+15,Xs=j=>pad.l+j/N*(W-pad.l-pad.r),Ys=v=>H-pad.b-(v-lo)/(hi-lo)*(H-pad.t-pad.b);
+  let g=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Ys(a)}" y2="${Ys(a)}" stroke="var(--ink)" stroke-dasharray="6 4"/><text x="${W-pad.r}" y="${Ys(a)-6}" text-anchor="end" font-size="13" fill="var(--ink)">actual ${money(a)}</text>`;
+  [lo+15,hi-15].forEach(v=>g+=`<text x="${pad.l-6}" y="${Ys(v)+4}" text-anchor="end" font-size="12" fill="var(--soft)">${money(v)}</text>`);
+  g+=`<text x="${pad.l}" y="${H-8}" font-size="12" fill="var(--soft)">0 trees</text><text x="${W-pad.r}" y="${H-8}" text-anchor="end" font-size="12" fill="var(--soft)">${S.n} trees</text>`;
+  const line=(arr,sw,op)=>`<path d="${arr.map((v,j)=>(j?"L":"M")+Xs(j).toFixed(1)+","+Ys(v).toFixed(1)).join("")}" fill="none" stroke="var(--boost)" stroke-width="${sw}" opacity="${op}"/>`;
+  g+=line(ser,2,.35)+line(ser.slice(0,k+1),3,1)+`<line x1="${Xs(k)}" x2="${Xs(k)}" y1="${Ys(p)}" y2="${Ys(a)}" stroke="${a>=p?"var(--up)":"var(--down)"}" stroke-width="3"/><circle cx="${Xs(k)}" cy="${Ys(p)}" r="6" fill="var(--boost)" stroke="var(--bg)" stroke-width="2"/>`;
+  s.innerHTML=g;
+}
+function drawFinal(){
+  const o=$("testOut");
+  if(FTrun){o.innerHTML=`<p class="note">Retraining on 16,512 houses… ${FTrun.trees.length} of ${FTrun.n} trees</p>`;return}
+  if(!FT){o.innerHTML=`<div class="board">${BOARD.map(([n,v])=>`<span>${n}</span><div class="track"><i style="width:${v}%"></i></div><span>${v.toFixed(1)}%</span>`).join("")}<span class="you">Your boosted model</span><div class="track you"><i style="width:0"></i></div><span class="note">?</span></div><p class="note" style="margin:6px 0 0">% of error removed on the test houses.</p>`;$("runTest").disabled=!TR||!TR.done&&!TR.trees.length;$("runTest").textContent="Retrain and test once";return}
+  const now=JSON.stringify(S)+"|"+$("ftrees").value,isStale=FT.sig!==now;
+  $("runTest").textContent=isStale?"Test again (this would be peeking)":"Test already run";$("runTest").disabled=!isStale;
+  const you=pct(FT.rmse);
+  o.innerHTML=`<div class="row"><div><span class="note">Error on test houses</span><div class="big">${money(FT.rmse)}</div></div><div><span class="note">Error removed</span><div class="big">${you.toFixed(1)}%</div></div>${FT.val!=null?`<div><span class="note">Validation said</span><div class="big" style="font-weight:600">${money(FT.val)}</div></div>`:""}</div>
+  <div class="board">${BOARD.map(([n,v])=>`<span>${n}</span><div class="track"><i style="width:${v}%"></i></div><span>${v.toFixed(1)}%</span>`).join("")}<span class="you">Your boosted model</span><div class="track you"><i style="width:${Math.max(0,you)}%"></i></div><span class="you">${you.toFixed(1)}%</span></div>
+  <p class="note" style="margin:6px 0 0">${esc(FT.desc)}. % of error removed on the same test houses.</p>`+(isStale?`<p class="warn">You changed something since the final test. Testing again and keeping whichever score looks better would be choosing on the test set.</p>`:"");
+}
+$("runTest").onclick=()=>{if(!TR||raf)return;const n=+$("ftrees").value,s2={...S,n},sig=JSON.stringify(S)+"|"+n,val=TR.eEval[n];
+  const tr=makeTrainer(X,y,Int32Array.from([...F,...V]),T,s2,false);FTrun={trees:tr.trees,n};$("runTest").disabled=true;
+  const tick=()=>{const a=performance.now();while(!tr.step(1)&&performance.now()-a<35);drawFinal();
+    if(tr.done){FTrun=null;FT={sig,rmse:tr.eEval[n],val,desc:n===0?"0 trees: every test house predicted at the average":`Retrained on 16,512 fit + validation houses: ${S.cols.length} columns, learning_rate ${S.lr}, max_depth ${S.depth}, min_samples_leaf ${S.leaf}, ${n} trees`};drawFinal()}else requestAnimationFrame(tick)};
+  requestAnimationFrame(tick)};
+$("ftrees").onchange=drawFinal;
+
+/* ---------- slider, map clicks, houses ---------- */
+const setK=v=>{K=Math.max(0,Math.min(TR?TR.trees.length:0,v));render()};
+$("kRange").oninput=()=>{stopK();setK(+$("kRange").value)};
+function stopK(){clearInterval(kTimer);kTimer=null;$("kPlay").textContent="Play"}
+$("kPlay").onclick=()=>{if(kTimer){stopK();return}if(!TR||raf)return;const m=TR.trees.length;if(K>=m)K=0;$("kPlay").textContent="Pause";const st=Math.max(1,Math.round(m/80));
+  kTimer=setInterval(()=>{if(K>=m){stopK();return}setK(K<10?K+1:K+st)},90)};
+$("kBest").onclick=()=>{stopK();if(TR)setK(best(TR.trees.length))};
+$("rand").onclick=()=>{sel=Math.floor(Math.random()*V.length);render()};
+$("worst").onclick=()=>{if(!TR)return;const k=Math.min(K,TR.trees.length);let w=0,wd=-1;for(let i=0;i<V.length;i++){const d=Math.abs(y[V[i]]-predV(i,k));if(d>wd){wd=d;w=i}}sel=w;render()};
+const VIEW={z:1,vx:null,vy:null,W:0,H:0};
+const zoomAt=(f,sx,sy)=>{const z0=VIEW.z,z1=Math.max(1,Math.min(14,z0*f));if(z1===z0)return;
+  const bxp=(sx-VIEW.W/2)/z0+VIEW.vx,byp=(sy-VIEW.H/2)/z0+VIEW.vy;VIEW.z=z1;VIEW.vx=bxp-(sx-VIEW.W/2)/z1;VIEW.vy=byp-(sy-VIEW.H/2)/z1;
+  if(z1===1){VIEW.vx=VIEW.W/2;VIEW.vy=VIEW.H/2}drawMap()};
+$("mBox").addEventListener("wheel",e=>{if(!TR)return;e.preventDefault();const r=$("map").getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+let drag=null;
+$("map").addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,vx:VIEW.vx,vy:VIEW.vy,moved:false};$("map").setPointerCapture(e.pointerId)});
+$("map").addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)drag.moved=true;
+  if(drag.moved&&VIEW.z>1){VIEW.vx=drag.vx-dx/VIEW.z;VIEW.vy=drag.vy-dy/VIEW.z;$("mBox").style.cursor="grabbing";drawMap()}});
+$("map").addEventListener("pointerup",e=>{const d=drag;drag=null;$("mBox").style.cursor="";if(d&&!d.moved){const cv=$("map");if(!cv._pick)return;const r=cv.getBoundingClientRect(),i=cv._pick(e.clientX-r.left,e.clientY-r.top);if(i>=0){sel=i;render()}}});
+$("zIn").onclick=()=>zoomAt(1.6,VIEW.W/2,VIEW.H/2);$("zOut").onclick=()=>zoomAt(1/1.6,VIEW.W/2,VIEW.H/2);
+$("zReset").onclick=()=>{VIEW.z=1;VIEW.vx=VIEW.W/2;VIEW.vy=VIEW.H/2;drawMap()};
+const ro=new ResizeObserver(()=>{if(TR&&!raf)render()});["eBox","mBox","fBox"].forEach(id=>ro.observe($(id)));
+load().catch(e=>status(`<b>Couldn't load the data.</b> ${esc(e.message)}`));
+}
+</script>
+</body>
+</html>

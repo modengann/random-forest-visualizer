@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Random Forest Visualizer</title>
+<title>Tree Model Visualizers</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
@@ -29,19 +29,26 @@ a.card:hover,a.card:focus-visible{border-color:var(--forest);outline:none;box-sh
 .n{display:inline-block;width:34px;height:34px;border-radius:50%;background:var(--forest);color:#fff;font-weight:800;text-align:center;line-height:34px;margin-bottom:8px}
 a.card h2{margin:0 0 6px;font-size:22px;font-weight:800}
 a.card p{margin:0;color:var(--soft)}
+h2.sec{font-size:24px;font-weight:800;margin:0 0 12px}h2.sec span{font-size:15px;font-weight:600;color:var(--soft);margin-left:8px}.cards+h2.sec{margin-top:32px}
 @media(max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
 <header class="band">
-  <h1>Random Forest Visualizer</h1>
-  <p>Three tools for seeing how a random forest is built and tuned, using the diabetes data from class. Work through them in order.</p>
+  <h1>Tree Model Visualizers</h1>
+  <p>Tools for seeing how random forests and gradient boosting are built and tuned. Work through each set in order.</p>
 </header>
 <main class="band">
+  <h2 class="sec">Random forests <span>diabetes data</span></h2>
   <div class="cards">
     <a class="card" href="forest-builder.html"><span class="n">1</span><h2>Forest Builder</h2><p>20 patients. Step through a forest one decision at a time and watch the trees vote.</p></a>
     <a class="card" href="forest-builder-full.html"><span class="n">2</span><h2>Forest Builder: Full Data</h2><p>All 768 patients. Grow full-size trees, explore any branch, and see which columns matter.</p></a>
     <a class="card" href="search-builder.html"><span class="n">3</span><h2>Search Builder</h2><p>Watch RandomizedSearchCV try settings on validation slices and pick a winner.</p></a>
+  </div>
+  <h2 class="sec">Gradient boosting <span>California housing data</span></h2>
+  <div class="cards">
+    <a class="card" href="boosting-builder.html"><span class="n">1</span><h2>Boosting Builder</h2><p>200 houses. Build boosted trees one step at a time, follow one house tree by tree, and run a final test.</p></a>
+    <a class="card" href="boosting-builder-full.html"><span class="n">2</span><h2>Boosting Builder: Full Data</h2><p>All 20,640 houses. Train hundreds of trees in seconds and map where the model is still wrong.</p></a>
   </div>
 </main>
 </body>
