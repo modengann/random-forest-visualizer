@@ -64,6 +64,7 @@ svg text{font-family:Manrope,system-ui,sans-serif}
 .treehead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
 .note{font-size:14px;color:var(--soft)}
 .hide{display:none!important}
+.kctl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;margin:0 0 8px}.kctl label{white-space:nowrap;font-weight:600;color:var(--ink)}
 /* walk */
 .walkband{background:var(--panel);border-block:1px solid var(--line)}
 .walk{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px}
@@ -156,6 +157,7 @@ td.res{min-width:150px}
   <div>
     <div class="treehead"><h2>The houses</h2>
       <label class="tog" for="showVal"><input type="checkbox" id="showVal" checked> show validation houses</label></div>
+    <div class="kctl"><label for="mRange" id="mLabel" class="note"></label><input type="range" id="mRange" min="0" max="50" value="0"></div>
     <div class="box fig" id="chartBox"><svg id="chart" role="img" aria-label="Price against income with the model's predictions"></svg></div>
     <div class="legend">
       <span><span class="dot" style="--c:var(--ink)"></span>fit house <code>X_fit</code></span>
@@ -341,6 +343,7 @@ function render(){
   $("status").innerHTML=st;
   $("back").disabled=step===0;$("step").disabled=$("tree1").disabled=$("all").disabled=step>=maxStep();
   w=Math.min(w,m);
+  $("mRange").max=S.n;$("mRange").value=m;$("mLabel").textContent=`Show the model after ${m} of ${S.n} trees`+(ph?` (building tree ${m+1})`:"");
   drawChart(m,ph);drawMainTree(t,k,ph);drawTops(k);drawWalk(m);drawErr(m);drawFinal();drawTable(m,ph);
 }
 
@@ -512,6 +515,7 @@ function drawTable(m,ph){
 
 /* ---------- controls ---------- */
 $("fsel").innerHTML=`<optgroup label="Fit houses (X_fit)">${FIT.map((_,i)=>`<option value="F${i}">F${i+1} · ${inc(FIT[i][0])} income · ${FIT[i][3]}k</option>`).join("")}</optgroup><optgroup label="Validation houses (X_val)">${VAL.map((_,i)=>`<option value="V${i}">V${i+1} · ${inc(VAL[i][0])} income · ${VAL[i][3]}k</option>`).join("")}</optgroup><option value="U">Make up a house…</option>`;
+$("mRange").oninput=()=>{stop();setStep(3*+$("mRange").value)};
 const setStep=v=>{step=Math.max(0,Math.min(maxStep(),v));w=phase().m;render()};
 $("step").onclick=()=>setStep(step+1);
 $("back").onclick=()=>setStep(step-1);
