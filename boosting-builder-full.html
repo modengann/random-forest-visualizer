@@ -100,6 +100,7 @@ tr.sel td{background:var(--pick)}
 .board span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 #treeSvg{display:block}
 .zoom{position:absolute;left:10px;top:10px;display:flex;gap:6px;align-items:center;z-index:2}.zoom button{min-width:44px;padding:6px 10px;font-size:18px;line-height:1}.zoom #zReset{font-size:14px}.fig.map canvas{touch-action:none}
+.log{max-height:210px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:13px/1.45 ui-monospace,Menlo,monospace;margin:0;white-space:pre}
 .swatch{position:absolute;width:0;height:0;overflow:hidden}
 @media(max-width:900px){.grid2,.grid75{grid-template-columns:minmax(0,1fr)}.btns{margin-left:0}.board{grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.4em}}
 @media(max-width:600px){.fig.map{min-height:380px}.readout b{font-size:18px}}
@@ -133,6 +134,8 @@ tr.sel td{background:var(--pick)}
     <select id="leaf"><option selected>1</option><option>5</option><option>20</option><option>50</option><option>200</option></select></label>
   <label class="ctl" for="ntrees"><b>Trees</b><small>n_estimators</small>
     <select id="ntrees"><option>50</option><option>100</option><option selected>300</option><option>500</option><option>1000</option></select></label>
+  <label class="ctl" for="es"><b>Early stopping</b><small>early_stopping_rounds</small>
+    <select id="es"><option value="0" selected>Off</option><option value="10">10 trees without improving</option><option value="25">25 trees without improving</option><option value="50">50 trees without improving</option></select></label>
   <div class="btns"><button id="train" type="button" class="main">Train</button><button id="stop" type="button" disabled>Stop</button></div>
 </section>
 <p class="band status" id="status" aria-live="polite">Loading 20,640 houses…</p>
@@ -148,6 +151,9 @@ tr.sel td{background:var(--pick)}
       <span><span class="sw" style="--c:var(--valc)"></span>validation houses <code>X_val</code></span>
       <span>dotted line = the trees you're looking at</span>
     </div>
+    <h3 style="margin-top:16px">Training log</h3>
+    <p class="note" style="margin:0 0 6px">One line per tree, the way XGBoost (and later Keras) prints while it trains. RMSE in $ thousands.</p>
+    <pre class="log" id="log" aria-label="Training log"></pre>
   </div>
   <div>
     <h2>Where the model is wrong</h2>
@@ -307,11 +313,11 @@ const smoney=v=>{if(Math.abs(v)<0.05)v=0;return (v>=0?"+":"−")+money(Math.abs(
 
 /* ---------- controls ---------- */
 $("cols").innerHTML=COLS.map((c,i)=>`<button type="button" class="chip" data-c="${i}" aria-pressed="true">${c.name}<small>${c.code}</small></button>`).join("");
-function readS(){return{cols:[...document.querySelectorAll("#cols .chip")].filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>+b.dataset.c),lr:+$("lr").value,depth:+$("depth").value,leaf:+$("leaf").value,n:+$("ntrees").value}}
-function applyPreset(p){document.querySelectorAll("#cols .chip").forEach(b=>b.setAttribute("aria-pressed",String(p.cols.includes(+b.dataset.c))));$("lr").value=p.lr;$("depth").value=p.depth;$("leaf").value=p.leaf;$("ntrees").value=String(p.n)}
+function readS(){return{es:+$("es").value,cols:[...document.querySelectorAll("#cols .chip")].filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>+b.dataset.c),lr:+$("lr").value,depth:+$("depth").value,leaf:+$("leaf").value,n:+$("ntrees").value}}
+function applyPreset(p){document.querySelectorAll("#cols .chip").forEach(b=>b.setAttribute("aria-pressed",String(p.cols.includes(+b.dataset.c))));$("lr").value=p.lr;$("depth").value=p.depth;$("leaf").value=p.leaf;$("ntrees").value=String(p.n);$("es").value="0"}
 const markStale=()=>{stale=true;$("train").classList.add("pulse");$("preset").value="custom";status(`<b>Settings changed.</b> Press <b>Train</b> to build a new model with them.`)};
 document.querySelectorAll("#cols .chip").forEach(b=>b.onclick=()=>{const on=b.getAttribute("aria-pressed")==="true";if(on&&document.querySelectorAll('#cols .chip[aria-pressed=true]').length===1)return;b.setAttribute("aria-pressed",String(!on));markStale()});
-["lr","depth","leaf","ntrees"].forEach(id=>$(id).onchange=markStale);
+["lr","depth","leaf","ntrees","es"].forEach(id=>$(id).onchange=markStale);
 $("preset").onchange=()=>{const p=PRESETS[$("preset").value];if(p){applyPreset(p);train()}};
 $("train").onclick=()=>train();
 $("stop").onclick=()=>{if(raf){cancelAnimationFrame(raf);raf=null;finish(true)}};
@@ -336,22 +342,29 @@ async function load(){
 function train(){
   if(raf)cancelAnimationFrame(raf);
   S=readS();stale=false;$("train").classList.remove("pulse");FT=null;
-  TR=makeTrainer(X,y,F,V,S,true);K=0;$("stop").disabled=false;$("train").disabled=true;
+  TR=makeTrainer(X,y,F,V,S,true);K=0;$("stop").disabled=false;$("train").disabled=true;TR.best=0;TR.early=false;
+  const pad=n=>String(n).padStart(4," "),line=m=>`[${pad(m)}]  fit-rmse: ${TR.eFit[m].toFixed(2).padStart(6," ")}  val-rmse: ${TR.eEval[m].toFixed(2).padStart(6," ")}${m>0&&m===TR.best?"   ← new best":""}`;
+  const lg=$("log");lg.textContent=line(0);
   const t0=performance.now();
-  const tick=()=>{const a=performance.now();while(!TR.step(1)&&performance.now()-a<35);
+  const tick=()=>{const a=performance.now();let add="";
+    while(!TR.done&&performance.now()-a<35){TR.step(1);const m=TR.trees.length;if(TR.eEval[m]<TR.eEval[TR.best]-1e-9)TR.best=m;add+="\n"+line(m);
+      if(S.es&&m-TR.best>=S.es){TR.early=true;break}}
+    lg.textContent+=add;lg.scrollTop=lg.scrollHeight;
     const m=TR.trees.length;$("prog").style.width=(m/S.n*100)+"%";K=m;
-    status(`<b>Training…</b> ${m} of ${S.n} trees · error on fit houses ${money(TR.eFit[m])} · error on validation houses ${money(TR.eEval[m])}`);
+    status(`<b>Training…</b> ${m} of ${S.n} trees · fit ${money(TR.eFit[m])} · validation ${money(TR.eEval[m])} · best so far: ${TR.best?"tree "+TR.best:"0 trees"} (${money(TR.eEval[TR.best])}) · ${m-TR.best} tree${m-TR.best===1?"":"s"} without improving`+(S.es?` (stops at ${S.es})`:""));
     drawErr();
-    if(TR.done){raf=null;finish(false,(performance.now()-t0)/1000)}else raf=requestAnimationFrame(tick)};
+    if(TR.done||TR.early){raf=null;finish(false,(performance.now()-t0)/1000)}else raf=requestAnimationFrame(tick)};
   raf=requestAnimationFrame(tick);
 }
 function finish(stopped,sec){
   $("stop").disabled=true;$("train").disabled=false;
-  const m=TR.trees.length,b=best(m);K=m;
+  const m=TR.trees.length,b=best(m);K=TR.early?b:m;
+  if(TR.early){$("log").textContent+=`\nStopping. Best iteration:\n[${String(b).padStart(4," ")}]  fit-rmse: ${TR.eFit[b].toFixed(2).padStart(6," ")}  val-rmse: ${TR.eEval[b].toFixed(2).padStart(6," ")}`;$("log").scrollTop=$("log").scrollHeight}
   $("kRange").max=m;
   $("ftrees").innerHTML=Array.from({length:m+1},(_,i)=>`<option value="${i}">${i===0?"0 (just the average)":i}${i===b?" (lowest validation error)":""}</option>`).join("");$("ftrees").value=String(b);
   const note=NOTES[$("preset").value]||"";
-  status((stopped?`<b>Stopped at ${m} trees.</b> `:`<b>Trained ${m} trees${sec?` in ${sec.toFixed(1)} s`:""}.</b> `)+`Error on fit houses ${money(TR.eFit[m])}, on validation houses ${money(TR.eEval[m])}. `+(b===0?`No number of trees beat guessing the average on validation houses.`:b>=m-2&&m>=50?`Validation error was still falling at the last tree: this model isn't finished learning.`:`Validation error was lowest at tree ${b} (${money(TR.eEval[b])}), then crept up.`)+(note?` <span class="note">${esc(note)}</span>`:""));
+  if(TR.early){status(`<b>Stopped early at tree ${m}.</b> Validation error hadn't improved for ${S.es} trees, so training stopped. The model keeps trees 1–${b} (validation ${money(TR.eEval[b])}), ${S.n-m} trees sooner than the ${S.n} you asked for.`+(note?` <span class="note">${esc(note)}</span>`:""));render();return}
+  status((stopped?`<b>Stopped at ${m} trees.</b> `:`<b>Trained ${m} trees${sec?` in ${sec.toFixed(1)} s`:""}.</b> `)+`Error on fit houses ${money(TR.eFit[m])}, on validation houses ${money(TR.eEval[m])}. `+(b===0?`No number of trees beat guessing the average on validation houses.`:m-b<=Math.max(2,m*0.03)&&m>=50?(b>=m-2?`Validation error was still falling at the last tree: this model isn't finished learning.`:`Validation error was lowest at tree ${b}, close to the end: it was still improving, just slowly.`):`Validation error was lowest at tree ${b} (${money(TR.eEval[b])}), then crept up.`)+(note?` <span class="note">${esc(note)}</span>`:""));
   render();
 }
 const best=m=>{let b=0;for(let i=1;i<=m;i++)if(TR.eEval[i]<TR.eEval[b]-1e-9)b=i;return b};
@@ -375,6 +388,7 @@ function drawErr(){
   g+=pl(TR.eFit,"var(--boost)")+pl(TR.eEval,"var(--valc)",1);
   if(!raf){g+=`<line x1="${Xs(k)}" x2="${Xs(k)}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--ink)" stroke-dasharray="2 4"/>`;
     if(m>0){const yv=Ys(TR.eEval[b]),rx=Xs(b)>W-200;g+=`<circle cx="${Xs(b)}" cy="${yv}" r="6" fill="var(--valc)" stroke="var(--bg)" stroke-width="2"/><text x="${Xs(b)+(rx?-10:10)}" y="${yv-12}" text-anchor="${rx?"end":"start"}" font-size="13" font-weight="700" fill="var(--ink)" paint-order="stroke" stroke="var(--panel)" stroke-width="4">lowest validation: ${b===0?"0 trees":"tree "+b}</text>`}}
+  if(!raf&&TR.early){const xs=Xs(m);g+=`<line x1="${xs}" x2="${xs}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--down)" stroke-width="2"/><text x="${xs+(xs>W-140?-6:6)}" y="${pad.t+14}" text-anchor="${xs>W-140?"end":"start"}" font-size="13" font-weight="700" fill="var(--down)" paint-order="stroke" stroke="var(--panel)" stroke-width="4">early stop: tree ${m}</text>`}
   s.innerHTML=g;
 }
 const col=id=>getComputedStyle($(id)).color;
