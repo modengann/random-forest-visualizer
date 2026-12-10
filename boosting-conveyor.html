@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boosting Conveyor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday classroom tool: calm, exact, readable from the back of the room
+   IDEA an assembly line: twelve houses ride down the page through one tree after another, each station shaving off some error
+   PICTURE stacked stations; a house token drops through each tree, picks up its nudge and lands in the next tray with a smaller residual
+   COLOUR same family as the Boosting Builders: deep teal lead, blue = guessed too low, coral = guessed too high
+   TYPE Manrope 800 titles + Manrope text
+   LAYOUT controls on top, stations stacked down the page, a caption bar pinned to the bottom of the screen */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#12201f,#e5eeee);--soft:light-dark(#5a6b6b,#9db1b1);--line:light-dark(#d6e0e0,#273838);--panel:light-dark(#f2f7f7,#132022);--boost:light-dark(#0b5f6b,#4cc3cf);--on-boost:light-dark(#fff,#071214);--up:light-dark(#2459c4,#7fa8ff);--down:light-dark(#cf3f37,#ff7a6d);--pick:light-dark(#fff3c4,#3b3413)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip;padding-bottom:160px}
+.band{padding:20px max(4vw,16px)}
+header.band{background:var(--boost);color:var(--on-boost);padding-block:18px}
+header a{color:inherit}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800}
+header p{margin:6px 0 0;max-width:80ch}
+h2{font-size:22px;margin:0;font-weight:800}
+.controls{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end;background:var(--panel);border-bottom:1px solid var(--line)}
+.ctl{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
+.ctl b{color:var(--ink);font-size:15px}
+.ctl small{font-size:13px;font-family:ui-monospace,Menlo,monospace;color:var(--soft);margin-top:-4px}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px}
+input[type=range]{accent-color:var(--boost);width:160px;min-height:32px}
+button{font:inherit;font-size:15px;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.main{background:var(--boost);border-color:var(--boost);color:var(--on-boost);min-width:96px}
+button:hover{border-color:var(--boost)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--boost);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.tog{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:15px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--boost)}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:42px}
+.seg button[aria-pressed=true]{background:var(--boost);color:var(--on-boost)}
+.station{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:0 0 6px;padding:14px 16px 8px;transition:opacity .4s,box-shadow .3s}
+.station.wait{opacity:.35}
+.station.live{box-shadow:0 0 0 3px var(--boost)}
+.sthead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px}
+.sthead span{font-size:14px;color:var(--soft)}
+.station svg{display:block;width:100%;height:auto;margin-top:6px}
+svg text{font-family:Manrope,system-ui,sans-serif}
+.arrow{display:flex;justify-content:center;color:var(--soft);font-size:14px;margin:0 0 6px;gap:8px;align-items:center}
+.arrow i{display:block;width:2px;height:22px;background:var(--line)}
+.caption{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--bg);border-top:2px solid var(--boost);padding:8px max(4vw,16px) calc(8px + env(safe-area-inset-bottom));display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;align-items:center;box-shadow:0 -6px 18px rgba(0,0,0,.08)}
+.pb{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spd{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--soft);font-weight:600}
+.spd input{width:120px}
+.ctext p{margin:0;font-size:17px;min-height:2.6em}
+.ctext small{font-size:13px;color:var(--soft)}
+@media(max-width:900px){.caption{grid-template-columns:minmax(0,1fr)}}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--soft);margin-top:8px}
+.sw{display:inline-block;width:14px;height:10px;border-radius:2px;background:var(--c);margin-right:6px}
+.summary table{border-collapse:collapse;width:100%;font-size:15px}
+.summary th,.summary td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap}
+.summary th:first-child,.summary td:first-child{text-align:left}
+.summary th{font-size:13px;color:var(--soft);font-weight:600}
+.pos{color:var(--up);font-weight:700}.neg{color:var(--down);font-weight:700}
+.scroll{overflow-x:auto}
+.note{font-size:14px;color:var(--soft)}
+@media(max-width:700px){.btns{margin-left:0}.caption p{font-size:15px}}
+@media(prefers-reduced-motion:reduce){.station{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Boosting Conveyor</h1>
+  <p>Twelve houses ride down the page through one tree after another. At each tree: the houses arrive with their residuals, the tree is built from those residuals, then every house drops through it, picks up its nudge, and leaves with a smaller residual for the next tree. Part of the <a href="index.html">Tree Model Visualizers</a>.</p>
+</header>
+
+<section class="band controls" aria-label="Settings and playback">
+  <label class="ctl" for="lr"><b>Learning rate</b><small>learning_rate</small>
+    <select id="lr"><option>0.1</option><option selected>0.3</option><option>0.5</option><option>1.0</option></select></label>
+  <label class="ctl" for="depth"><b>Tree depth</b><small>max_depth</small>
+    <select id="depth"><option>1</option><option selected>2</option><option>3</option></select></label>
+  <label class="ctl" for="ntrees"><b>Trees</b><small>n_estimators</small>
+    <select id="ntrees"><option>3</option><option>4</option><option selected>6</option><option>8</option><option>10</option></select></label>
+  <div class="ctl"><b>Houses go through</b>
+    <div class="seg" id="mode"><button type="button" data-m="one" aria-pressed="true">One at a time</button><button type="button" data-m="all" aria-pressed="false">All together</button></div></div>
+  <label class="tog" for="follow"><input type="checkbox" id="follow" checked> Follow along (scroll with the houses)</label>
+  <div class="btns"><button id="restart" type="button">Restart</button></div>
+</section>
+
+<main class="band" id="line"></main>
+
+<div class="caption"><div class="pb"><button id="play" type="button" class="main">Play</button><button id="step" type="button">Step</button><button id="finish" type="button">Finish this tree</button>
+  <label class="spd" for="speed">Speed <input type="range" id="speed" min="-2" max="3" step="1" value="0"> <span id="spLbl">1×</span></label></div>
+  <div class="ctext"><p id="cap" aria-live="polite">Press <b>Play</b> to start the conveyor, or <b>Step</b> to go one move at a time.</p><small id="where"></small></div></div>
+
+<script>
+{
+/* 12 real houses from the California housing data: [median income ($10k), median home value ($k)] */
+const H=[[1.44,90],[1.95,85],[2.13,59],[2.56,122],[2.81,165],[3.11,234],[3.23,318],[3.4,243],[3.68,264],[4.04,280],[4.43,170],[4.84,196]];
+const N=H.length;
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=v=>`$${v.toFixed(1)}k`;
+const sm=v=>{if(Math.abs(v)<0.05)v=0;return(v>=0?"+":"−")+money(Math.abs(v))};
+const inc=v=>"$"+Math.round(v*10000).toLocaleString();
+
+/* ---------- boosting (same steps as scikit-learn's GradientBoostingRegressor, one column) ---------- */
+function fitTree(res,maxD){
+  const nodes=[];
+  const grow=(idx,dep)=>{const id=nodes.length,val=idx.reduce((a,i)=>a+res[i],0)/idx.length,nd={id,idx,val,dep,n:idx.length};nodes.push(nd);
+    const rs=idx.map(i=>res[i]);if(dep>=maxD||idx.length<2||Math.max(...rs)-Math.min(...rs)<1e-12)return id;
+    const o=idx.slice().sort((a,b)=>H[a][0]-H[b][0]||a-b);let best=null,sL=0,qL=0,sT=0,qT=0;for(const i of o){sT+=res[i];qT+=res[i]**2}
+    for(let j=0;j<o.length-1;j++){const r=res[o[j]];sL+=r;qL+=r*r;if(H[o[j]][0]===H[o[j+1]][0])continue;const nl=j+1,nr=o.length-nl,sR=sT-sL,qR=qT-qL,sse=(qL-sL*sL/nl)+(qR-sR*sR/nr);if(!best||sse<best.sse-1e-9)best={sse,thr:(H[o[j]][0]+H[o[j+1]][0])/2}}
+    if(!best)return id;nd.thr=best.thr;nd.L=grow(idx.filter(i=>H[i][0]<=best.thr),dep+1);nd.R=grow(idx.filter(i=>H[i][0]>best.thr),dep+1);return id};
+  grow([...Array(N).keys()],0);
+  let k=0;const place=id=>{const nd=nodes[id];if(nd.L==null){nd.lx=k;nd.letter=String.fromCharCode(65+k);k++;return nd.lx}const a=place(nd.L),b=place(nd.R);nd.lx=(a+b)/2;return nd.lx};place(0);
+  return{nodes,leaves:k,depth:Math.max(...nodes.map(n=>n.dep))};
+}
+const pathOf=(t,i)=>{const p=[t.nodes[0]];let nd=t.nodes[0];while(nd.L!=null){nd=t.nodes[H[i][0]<=nd.thr?nd.L:nd.R];p.push(nd)}return p};
+function model(s){
+  const y=H.map(h=>h[1]),f0=y.reduce((a,b)=>a+b,0)/N,P=[y.map(()=>f0)],T=[];
+  for(let k=0;k<s.n;k++){const res=y.map((v,i)=>v-P[k][i]),t=fitTree(res,s.depth);T.push(t);P.push(P[k].map((p,i)=>p+s.lr*pathOf(t,i).at(-1).val))}
+  const E=P.map(p=>Math.sqrt(p.reduce((a,v,i)=>a+(y[i]-v)**2,0)/N));
+  return{f0,P,T,E,y};
+}
+
+/* ---------- drawing ---------- */
+const W=980,CW=72,CH=50,TRAY=50;
+const slotX=i=>24+CW/2+i*((W-48-CW)/(N-1));
+function chip(i,res,pred,extra=""){
+  const c=res>=0?"var(--up)":"var(--down)";
+  return `<g class="chip" ${extra}><rect x="${-CW/2}" y="${-CH/2}" width="${CW}" height="${CH}" rx="8" fill="var(--bg)" stroke="${c}" stroke-width="2"/>
+  <text y="-8" text-anchor="middle" font-size="13" font-weight="800" fill="var(--ink)">H${i+1}</text>
+  <text y="8" text-anchor="middle" font-size="12" font-weight="700" fill="${c}">${sm(res)}</text>
+  <text y="21" text-anchor="middle" font-size="10.5" fill="var(--soft)">guess ${Math.round(pred)}</text></g>`;
+}
+function layout(t){
+  const top=TRAY+CH/2+44,LH=86,lw=Math.min(170,(W-40)/t.leaves-14),gap=(W-40)/t.leaves;
+  const cx=nd=>20+gap*nd.lx+gap/2,cy=nd=>top+nd.dep*LH;
+  const bottomTree=top+t.depth*LH+60,outY=bottomTree+30+CH/2;
+  return{cx,cy,lw,top,LH,outY,H:outY+CH/2+14};
+}
+function stationSVG(k,t,s,L){
+  const P=M.P,inY=TRAY;
+  let g=`<text x="12" y="${inY-CH/2-8}" font-size="12" fill="var(--soft)">arriving: each house's residual (actual − guess)</text>`;
+  g+=`<g class="intray" opacity="0" style="transition:opacity .5s">`+H.map((h,i)=>`<g transform="translate(${slotX(i)},${inY})">${chip(i,M.y[i]-P[k][i],P[k][i])}</g>`).join("")+`</g>`;
+  g+=`<g class="tree" opacity="0">`;
+  t.nodes.forEach(nd=>{if(nd.L!=null)[nd.L,nd.R].forEach((cid,j)=>{const c=t.nodes[cid];g+=`<path data-e="${nd.id}-${cid}" d="M${L.cx(nd)},${L.cy(nd)+46}C${L.cx(nd)},${L.cy(nd)+66} ${L.cx(c)},${L.cy(c)-22} ${L.cx(c)},${L.cy(c)}" fill="none" stroke="var(--line)" stroke-width="2"/><text x="${(L.cx(nd)+L.cx(c))/2+(j?8:-8)}" y="${(L.cy(nd)+46+L.cy(c))/2}" text-anchor="${j?"start":"end"}" font-size="12" fill="var(--soft)">${j?"no":"yes"}</text>`})});
+  t.nodes.forEach(nd=>{const x=L.cx(nd),y=L.cy(nd),w=nd.L!=null?168:L.lw;
+    if(nd.L!=null)g+=`<g data-n="${nd.id}"><rect x="${x-w/2}" y="${y}" width="${w}" height="46" rx="8" fill="var(--bg)" stroke="var(--line)" stroke-width="1.6"/><text x="${x}" y="${y+20}" text-anchor="middle" font-size="14" font-weight="800" fill="var(--ink)">income ≤ ${inc(nd.thr)}</text><text x="${x}" y="${y+37}" text-anchor="middle" font-size="12" fill="var(--soft)">${nd.n} houses</text></g>`;
+    else{const c=nd.val>=0?"var(--up)":"var(--down)";g+=`<g data-n="${nd.id}"><rect x="${x-w/2}" y="${y}" width="${w}" height="58" rx="8" fill="var(--bg)" stroke="${c}" stroke-width="2"/><text x="${x}" y="${y+18}" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--ink)">Leaf ${nd.letter} · ${nd.n} house${nd.n>1?"s":""}</text><text x="${x}" y="${y+35}" text-anchor="middle" font-size="14" font-weight="800" fill="${c}">avg ${sm(nd.val)}</text><text x="${x}" y="${y+51}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--boost)">× ${s.lr} = ${sm(s.lr*nd.val)}</text></g>`}});
+  g+=`</g>`;
+  g+=`<text x="12" y="${L.outY-CH/2-8}" font-size="12" fill="var(--soft)">leaving: new residual after this tree's nudge</text><g class="outtray"></g><g class="tokens"></g>`;
+  return `<svg viewBox="0 0 ${W} ${L.H}" role="img" aria-label="Tree ${k+1} station">${g}</svg>`;
+}
+
+/* ---------- state ---------- */
+let S,M,gen=0,running=false,paused=true,stepOnce=false,skip=false,waiters=[],cur=null;
+const speed=()=>2**+$("speed").value;
+const mode=()=>document.querySelector("#mode [aria-pressed=true]").dataset.m;
+function read(){return{lr:+$("lr").value,depth:+$("depth").value,n:+$("ntrees").value}}
+function cap(h,where){$("cap").innerHTML=h;if(where!=null)$("where").textContent=where}
+class Stop extends Error{}
+const alive=g=>{if(g!==gen)throw new Stop()};
+async function gate(g){alive(g);while(paused&&!skip){await new Promise(r=>waiters.push(r));alive(g)}}
+function release(){const w=waiters;waiters=[];w.forEach(f=>f())}
+async function beat(g){alive(g);if(stepOnce){stepOnce=false;paused=true;setPlay()}await gate(g)}
+async function wait(ms,g){if(skip)return;let left=ms;while(left>0){await gate(g);const t0=performance.now();await new Promise(r=>requestAnimationFrame(r));left-=(performance.now()-t0)*speed();if(skip)return}}
+async function tween(el,from,to,ms,g){if(skip){el.setAttribute("transform",`translate(${to[0]},${to[1]})`);return}
+  let t=0;while(t<1){await gate(g);const t0=performance.now();await new Promise(r=>requestAnimationFrame(r));t=Math.min(1,t+(performance.now()-t0)*speed()/ms);if(skip)t=1;const e=t<.5?2*t*t:1-(-2*t+2)**2/2;el.setAttribute("transform",`translate(${from[0]+(to[0]-from[0])*e},${from[1]+(to[1]-from[1])*e})`)}}
+function setPlay(){$("play").textContent=paused?(running?"Resume":"Play"):"Pause"}
+
+function build(){
+  gen++;release();running=false;paused=true;skip=false;stepOnce=false;setPlay();
+  S=read();M=model(S);
+  let h=`<section class="station live" id="st0"><div class="sthead"><h2>Start: every house gets the average</h2><span>error on these 12 houses: ${money(M.E[0])}</span></div>
+  <svg viewBox="0 0 ${W} ${TRAY+CH/2+14}" role="img" aria-label="Starting guesses"><text x="12" y="16" font-size="12" fill="var(--soft)">every guess = average price ${money(M.f0)} · residual = actual − guess</text><g>${H.map((x,i)=>`<g transform="translate(${slotX(i)},${TRAY})">${chip(i,M.y[i]-M.f0,M.f0)}</g>`).join("")}</g></svg>
+  <div class="legend"><span><span class="sw" style="--c:var(--up)"></span>guessed too low (residual +)</span><span><span class="sw" style="--c:var(--down)"></span>guessed too high (residual −)</span><span>Each card: house · residual · current guess ($k)</span></div></section>`;
+  for(let k=0;k<S.n;k++){const t=M.T[k],L=layout(t);t.L=L;
+    h+=`<div class="arrow" aria-hidden="true"><i></i>residuals flow down<i></i></div><section class="station wait" id="st${k+1}"><div class="sthead"><h2>Tree ${k+1}</h2><span id="err${k+1}">error ${money(M.E[k])} → ?</span></div>${stationSVG(k,t,S,L)}</section>`}
+  h+=`<div class="arrow" aria-hidden="true"><i></i></div><section class="station wait summary" id="stEnd"><div class="sthead"><h2>After ${S.n} trees</h2><span>error ${money(M.E[0])} → ${money(M.E[S.n])}</span></div>
+  <div class="scroll"><table><thead><tr><th>House</th><th>Income</th><th>Actual</th><th>Start guess</th>${M.T.map((_,k)=>`<th>after ${k+1}</th>`).join("")}<th>Residual: start → end</th></tr></thead><tbody>${H.map((x,i)=>`<tr><td><b>H${i+1}</b></td><td>${inc(x[0])}</td><td>${money(x[1])}</td>${M.P.map(p=>`<td>${Math.round(p[i])}</td>`).join("")}<td><span class="${M.y[i]-M.f0>=0?"pos":"neg"}">${sm(M.y[i]-M.f0)}</span> → <span class="${M.y[i]-M.P[S.n][i]>=0?"pos":"neg"}">${sm(M.y[i]-M.P[S.n][i])}</span></td></tr>`).join("")}</tbody></table></div>
+  <p class="note">Error = RMSE on these 12 houses, in $ thousands. Error by tree: ${M.E.map(e=>Math.round(e)).join(" → ")}. These are the houses the trees learn from; with only 12 of them, the later trees are mostly memorizing. The math follows scikit-learn's GradientBoostingRegressor with one column (income).</p></section>`;
+  $("line").innerHTML=h;
+  cap(`Press <b>Play</b> to start the conveyor, or <b>Step</b> to go one move at a time.`,"");
+  $("finish").disabled=true;
+}
+
+/* ---------- the conveyor ---------- */
+function follow(el){if($("follow").checked){const r=el.getBoundingClientRect(),top=r.top+scrollY-12;scrollTo({top,behavior:skip?"auto":"smooth"})}}
+async function houseThrough(k,i,svg,t,g,solo){
+  const L=t.L,inY=TRAY,path=pathOf(t,i),leaf=path.at(-1),pred0=M.P[k][i],pred1=M.P[k+1][i],r0=M.y[i]-pred0,r1=M.y[i]-pred1;
+  const tok=document.createElementNS("http://www.w3.org/2000/svg","g");tok.innerHTML=chip(i,r0,pred0);svg.querySelector(".tokens").appendChild(tok);
+  const inChip=svg.querySelectorAll(".intray>g")[i];inChip.setAttribute("opacity",".25");
+  let pos=[slotX(i),inY];tok.setAttribute("transform",`translate(${pos})`);
+  const hl=(sel,on,col)=>{const e=svg.querySelector(sel);if(e){const r=e.querySelector("rect")||e;r.setAttribute("stroke-width",on?3.5:(e.tagName==="path"?2:1.6));if(e.tagName==="path")e.setAttribute("stroke",on?"var(--ink)":"var(--line)");else if(col)r.setAttribute("stroke",on?"var(--ink)":col)}};
+  for(let d=0;d<path.length;d++){const nd=path[d],to=[L.cx(nd),L.cy(nd)-CH/2-4];
+    if(d>0)hl(`[data-e="${path[d-1].id}-${nd.id}"]`,true);
+    await tween(tok,pos,to,solo?520:700,g);pos=to;
+    if(nd.L!=null){const yes=H[i][0]<=nd.thr;hl(`[data-n="${nd.id}"]`,true,"var(--line)");
+      if(solo){cap(`<b>H${i+1}</b>, tree ${k+1}: is income ≤ ${inc(nd.thr)}? This house: ${inc(H[i][0])}, so <b>${yes?"yes":"no"}</b>.`);await wait(650,g);await beat(g)}}
+    else{hl(`[data-n="${nd.id}"]`,true);
+      if(solo){cap(`<b>H${i+1}</b> lands in <b>leaf ${nd.letter}</b>: average residual ${sm(nd.val)}. Nudge = ${S.lr} × ${sm(nd.val)} = <b>${sm(S.lr*nd.val)}</b>. Guess ${money(pred0)} → <b>${money(pred1)}</b>.`);await wait(900,g);await beat(g)}}}
+  tok.innerHTML=chip(i,r1,pred1);
+  const outPos=[slotX(i),L.outY];await tween(tok,pos,outPos,solo?600:800,g);
+  if(solo){cap(`<b>H${i+1}</b> leaves tree ${k+1}. Residual ${sm(r0)} → <b>${sm(r1)}</b>${Math.abs(r1)<Math.abs(r0)?" (closer)":" (further off: the leaf's average didn't fit this house)"}.`);}
+  svg.querySelector(".outtray").insertAdjacentHTML("beforeend",`<g transform="translate(${outPos})">${chip(i,r1,pred1)}</g>`);tok.remove();
+  path.forEach((nd,d)=>{hl(`[data-n="${nd.id}"]`,false,nd.L!=null?"var(--line)":(nd.val>=0?"var(--up)":"var(--down)"));if(d>0)hl(`[data-e="${path[d-1].id}-${nd.id}"]`,false)});
+  if(solo){await wait(450,g);await beat(g)}
+}
+async function station(k,g){
+  const st=$("st"+(k+1)),svg=st.querySelector("svg"),t=M.T[k];
+  document.querySelectorAll(".station.live").forEach(e=>e.classList.remove("live"));st.classList.remove("wait");st.classList.add("live");follow(st);
+  $("where").textContent=`Tree ${k+1} of ${S.n}`;$("finish").disabled=false;
+  svg.querySelector(".intray").setAttribute("opacity","1");
+  cap(`<b>Tree ${k+1}:</b> the 12 houses arrive with their residuals. Blue = guessed too low, coral = too high.`);await wait(900,g);await beat(g);
+  const tr=svg.querySelector(".tree");tr.style.transition=skip?"none":`opacity ${0.8/speed()}s`;tr.setAttribute("opacity","1");
+  const r=t.nodes[0];
+  cap(`<b>Tree ${k+1} is built from those residuals.</b> `+(r.L!=null?`Its best first question, income ≤ ${inc(r.thr)}, splits the houses guessed too high from the ones guessed too low. Each leaf's value is the average residual of the houses that will land in it.`:`No question helps, so every house gets the same small nudge.`));await wait(1600,g);await beat(g);
+  if(mode()==="all"&&!skip){cap(`All 12 houses go through tree ${k+1} at once. Each takes ${S.lr} × its leaf's value.`);
+    await Promise.all(H.map((_,i)=>new Promise(res=>setTimeout(res,i*60/speed())).then(()=>houseThrough(k,i,svg,t,g,false))));await beat(g)}
+  else for(let i=0;i<N;i++){$("where").textContent=`Tree ${k+1} of ${S.n} · house ${i+1} of ${N}`;await houseThrough(k,i,svg,t,g,!skip)}
+  $("err"+(k+1)).textContent=`error ${money(M.E[k])} → ${money(M.E[k+1])}`;
+  const better=Math.abs(M.E[k+1])<Math.abs(M.E[k]);
+  if(skip){skip=false;paused=true;setPlay()}
+  cap(`<b>Tree ${k+1} done.</b> Error on these houses: ${money(M.E[k])} → <b>${money(M.E[k+1])}</b>.`+(k+1<S.n?` The new residuals flow down to tree ${k+2}.`:""));
+  if(!better)cap($("cap").innerHTML+" (It went up this time.)");
+  await wait(1100,g);await beat(g);
+}
+async function run(){
+  const g=gen;running=true;setPlay();
+  try{for(let k=0;k<S.n;k++)await station(k,g);
+    const e=$("stEnd");document.querySelectorAll(".station.live").forEach(x=>x.classList.remove("live"));e.classList.remove("wait");e.classList.add("live");follow(e);
+    cap(`<b>All ${S.n} trees done.</b> Every house started at ${money(M.f0)} and collected one nudge per tree. Error: ${money(M.E[0])} → <b>${money(M.E[S.n])}</b>.`,"Done");
+    running=false;paused=true;$("play").textContent="Play again";$("finish").disabled=true}
+  catch(e){if(!(e instanceof Stop))throw e}
+}
+
+/* ---------- controls ---------- */
+$("play").onclick=()=>{if($("play").textContent==="Play again"){build()}
+  if(!running){paused=false;run();setPlay();return}paused=!paused;setPlay();release()};
+$("step").onclick=()=>{stepOnce=true;paused=false;if(!running)run();setPlay();release()};
+$("finish").onclick=()=>{if(!running)return;skip=true;paused=false;release()};
+$("restart").onclick=build;
+["lr","depth","ntrees"].forEach(id=>$(id).onchange=build);
+document.querySelectorAll("#mode button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#mode button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)))});
+const spl=()=>{$("spLbl").textContent=(speed()<1?`${speed()}`:speed())+"×"};$("speed").oninput=spl;spl();
+build();
+}
+</script>
+</body>
+</html>
