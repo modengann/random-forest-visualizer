@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teach a Network</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75,600;75,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the stage runs the training loop left to right (drawing -> pixels -> layers -> 0-9) and back;
+   under it, the work goes in order: 1 draw and label, 2 your examples, 3 train, 4 test.
+   Colors match the other network pages: blue = forward, red = blame flowing back, teal/violet = weights up/down.
+   Right/wrong flashes are green/red as asked. */
+:root{
+  --bg:#f3f1ec; --panel:#fffdf8; --ink:#1b1d24; --muted:#5d6170; --line:#d9d5cc; --edge:#8a8f9e;
+  --fwd:#1f5bff; --back:#e5362d; --pos:#0e9384; --neg:#7b4bd1; --right:#1d9a3f; --chip:#ebe7df; --pad:#101218;
+  --display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296;
+    --fwd:#5c8bff; --back:#ff5a4f; --pos:#2cc3b0; --neg:#a582f0; --right:#3fcf6a; --chip:#252a35; --pad:#05060a; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296;
+  --fwd:#5c8bff; --back:#ff5a4f; --pos:#2cc3b0; --neg:#a582f0; --right:#3fcf6a; --chip:#252a35; --pad:#05060a; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45}
+.wrap{max-width:1400px;margin:0 auto;padding:20px 18px 40px;display:flex;flex-direction:column;gap:14px}
+h1{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:clamp(2rem,5vw,3.1rem);line-height:.95;margin:0}
+h2{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:1.25rem;margin:0}
+h2 b{display:inline-grid;place-items:center;width:1.5em;height:1.5em;border-radius:50%;background:var(--ink);color:var(--bg);font-size:.8em;margin-right:6px}
+.lede{margin:6px 0 0;color:var(--muted);max-width:76ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+#stage{display:block;width:100%;aspect-ratio:16/8.4;background:var(--bg);border-radius:10px}
+.caption{margin:0;font-size:1.08rem;min-height:3.1em;max-width:110ch}
+.cols{display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,1.1fr);gap:14px}
+.cols2{display:grid;grid-template-columns:260px minmax(0,1fr);gap:14px}
+@media (max-width:1000px){.cols,.cols2{grid-template-columns:1fr}}
+canvas.pad{width:100%;aspect-ratio:1/1;background:var(--pad);border-radius:8px;touch-action:none;cursor:crosshair;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--fwd);outline-offset:2px}
+.digits{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.digits button{padding:6px 0;font-family:var(--mono)}
+select{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:7px 10px}
+input[type=range]{accent-color:var(--fwd);width:100%}
+.hint{color:var(--muted);font-size:.88rem;margin:0}
+#examples{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;align-content:start;min-height:80px}
+.ex{position:relative;border:2px solid var(--line);border-radius:8px;background:var(--pad);padding:0;overflow:hidden}
+.ex canvas{width:100%;aspect-ratio:1/1;display:block;image-rendering:pixelated}
+.ex .lab{position:absolute;left:3px;top:2px;font:700 13px var(--mono);color:#fff;background:rgba(0,0,0,.55);padding:0 4px;border-radius:4px}
+.ex .ok{position:absolute;left:3px;bottom:2px;font:700 11px var(--mono);padding:0 4px;border-radius:4px;color:#fff}
+.ex .del{position:absolute;right:2px;top:2px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:4px;padding:0 5px;font-size:12px;line-height:1.4}
+.ex.cur{border-color:var(--fwd);box-shadow:0 0 0 2px var(--fwd)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{border-left:3px solid var(--ink);padding-left:8px}
+.stat strong{display:block;font-family:var(--mono);font-size:1.25rem;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:.82rem}
+#lossc{width:100%;aspect-ratio:3/1;background:var(--bg);border-radius:8px;display:block}
+.ctl{display:flex;flex-direction:column;gap:4px}
+.ctl label{font-weight:700;font-size:.9rem}
+.ctlgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+#test-bars{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-family:var(--mono);font-size:.9rem}
+#test-bars .bar{height:14px;background:var(--chip);border-radius:3px;overflow:hidden}
+#test-bars .bar i{display:block;height:100%;background:var(--fwd)}
+#test-bars .best i{background:var(--ink)}
+.verdict{font-weight:700;margin:0;min-height:1.5em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Teach a Network</h1>
+    <p class="lede">Draw a digit, tell the network what it is, and watch it learn. Each round it reads one of your drawings, guesses, finds out if it was right, and sends the blame back to fix its weights. Then the next drawing, and again, and again.</p>
+  </header>
+
+  <section class="panel">
+    <canvas id="stage" aria-label="The network learning from your drawings"></canvas>
+    <p class="caption" id="caption" aria-live="polite"></p>
+  </section>
+
+  <div class="cols">
+    <section class="panel" aria-labelledby="h1x">
+      <h2 id="h1x"><b>1</b>Draw and label</h2>
+      <canvas class="pad" id="pad" width="280" height="280" aria-label="Drawing pad for training examples"></canvas>
+      <p class="hint">This is a…</p>
+      <div class="digits" id="label-btns" role="group" aria-label="Choose the right label"></div>
+      <div class="row"><button class="primary" id="add" disabled>Add to my examples</button><button id="clear">Clear</button></div>
+    </section>
+
+    <section class="panel" aria-labelledby="h2x">
+      <h2 id="h2x"><b>2</b>Your examples</h2>
+      <div id="examples"></div>
+      <p class="hint" id="ex-summary"></p>
+      <div class="row"><button id="clear-ex">Remove all</button><button id="new-net">Start a fresh network</button></div>
+    </section>
+
+    <section class="panel" aria-labelledby="h3x">
+      <h2 id="h3x"><b>3</b>Train</h2>
+      <div class="row">
+        <button class="primary" id="one">Train one round</button>
+        <button id="keep" aria-pressed="false">Keep training</button>
+      </div>
+      <div class="ctlgrid">
+        <div class="ctl"><label for="speed">Speed: <span id="speed-l">watch every wave</span></label><input id="speed" type="range" min="0" max="3" value="0"></div>
+        <div class="ctl"><label for="lr">Step size</label><select id="lr"><option>0.1</option><option>0.3</option><option selected>0.5</option><option>1</option><option>3</option></select><span class="hint" style="font-family:var(--mono)" id="lr-code">learning_rate=0.5</span></div>
+        <div class="ctl"><label for="unroll">Show the pixels unrolling</label><select id="unroll"><option value="first" selected>First round of each drawing</option><option value="always">Every round</option><option value="never">Never</option></select></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><strong id="s-rounds">0</strong><span>rounds</span></div>
+        <div class="stat"><strong id="s-right">–</strong><span>examples it gets right</span></div>
+        <div class="stat"><strong id="s-sure">–</strong><span>average sureness of the right answer</span></div>
+      </div>
+      <canvas id="lossc" aria-label="Blame (loss) for each round"></canvas>
+      <p class="hint">Each dot is one round's blame (loss) for the drawing it just read. Lower means it was surer of the right answer.</p>
+    </section>
+  </div>
+
+  <div class="cols2">
+    <section class="panel" aria-labelledby="h4x">
+      <h2 id="h4x"><b>4</b>Test it</h2>
+      <canvas class="pad" id="tpad" width="280" height="280" aria-label="Drawing pad for testing"></canvas>
+      <div class="row"><button class="primary" id="predict">What is it?</button><button id="tclear">Clear</button></div>
+    </section>
+    <section class="panel" aria-label="Test result">
+      <p class="verdict" id="t-verdict">Draw something on the test pad and press "What is it?" It won't learn from test drawings.</p>
+      <div id="test-bars"></div>
+      <p class="hint" id="t-note"></p>
+      <p class="hint">Got it wrong? Teach it: this drawing is a…</p>
+      <div class="digits" id="fix-btns" role="group" aria-label="Add the test drawing to your examples with this label" style="max-width:360px"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rgbOf = col => { const c = document.createElement("canvas").getContext("2d"); c.fillStyle = col; const n = parseInt(c.fillStyle.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgba = (col, a) => { const [r, g, b] = rgbOf(col); return `rgba(${r},${g},${b},${a})`; };
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+const pct = v => Math.round(v * 100) + "%";
+
+/* ================= the network: 784 -> 16 -> 16 -> 10 ================= */
+const S = [784, 16, 16, 10];
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function makeNet(seed) {
+  const r = rng(seed * 7919 + 1);
+  return { L: [0, 1, 2].map(l => { const nin = S[l], nout = S[l + 1], lim = Math.sqrt(6 / (nin + nout)), W = new Float32Array(nin * nout); for (let i = 0; i < W.length; i++) W[i] = (r() * 2 - 1) * lim; return { W, b: new Float32Array(nout), nin, nout }; }) };
+}
+function forward(net, x) {
+  const a = [x];
+  for (let l = 0; l < 3; l++) {
+    const { W, b, nin, nout } = net.L[l], prev = a[l], out = new Float32Array(nout);
+    for (let j = 0; j < nout; j++) { let z = b[j]; const o = j * nin; for (let k = 0; k < nin; k++) z += W[o + k] * prev[k]; out[j] = z; }
+    if (l < 2) for (let j = 0; j < nout; j++) out[j] = 1 / (1 + Math.exp(-out[j]));
+    else { let m = -Infinity; for (const v of out) m = Math.max(m, v); let s = 0; for (let j = 0; j < nout; j++) { out[j] = Math.exp(out[j] - m); s += out[j]; } for (let j = 0; j < nout; j++) out[j] /= s; }
+    a.push(out);
+  }
+  return a;
+}
+function backward(net, a, y) {
+  const dz = [null, null, null], gW = [null, null, null];
+  dz[2] = Float32Array.from(a[3], (p, j) => p - (j === y ? 1 : 0));
+  for (let l = 2; l >= 0; l--) {
+    const { W, nin, nout } = net.L[l], g = new Float32Array(nin * nout);
+    for (let j = 0; j < nout; j++) { const d = dz[l][j]; if (d === 0) continue; for (let k = 0; k < nin; k++) g[j * nin + k] = d * a[l][k]; }
+    gW[l] = g;
+    if (l > 0) { const d = new Float32Array(nin); for (let k = 0; k < nin; k++) { let s = 0; for (let j = 0; j < nout; j++) s += W[j * nin + k] * dz[l][j]; d[k] = s * a[l][k] * (1 - a[l][k]); } dz[l - 1] = d; }
+  }
+  return { dz, gW };
+}
+function applyStep(net, gr, lr) { net.L.forEach((L, l) => { const g = gr.gW[l]; for (let i = 0; i < L.W.length; i++) L.W[i] -= lr * g[i]; for (let j = 0; j < L.nout; j++) L.b[j] -= lr * gr.dz[l][j]; }); }
+const argmax = a => { let b = 0; for (let i = 1; i < a.length; i++) if (a[i] > a[b]) b = i; return b; };
+
+/* ================= state ================= */
+let seed = 1, net = makeNet(seed), lr = .5;
+const examples = []; // {x, label, used, last}
+let cur = -1, rounds = 0, history = [];
+let view = { x: new Float32Array(784), label: null, acts: null, grads: null, mode: "idle", testing: false };
+let phase = "idle", sub = 1, anim = 0, keep = false, busy = false, prevTiles = null, tiles = null;
+
+/* ================= stage ================= */
+function fitStage() { const c = $("stage"), r = c.getBoundingClientRect(), d = devicePixelRatio || 1, W = Math.round(r.width * d), H = Math.round(r.height * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); return { g, w: r.width, h: r.height }; }
+function geo(w, h) {
+  const img = Math.min(h * .36, w * .13), ix = 14, iy = h * .42 - img / 2, cell = img / 28;
+  const sx = w * .215, sTop = h * .05, sH = h * .9, sW = Math.max(10, w * .009);
+  const L1 = w * .47, L2 = w * .62, O = w * .75, r = Math.min(13, h * .026), bx = O + r * 1.3 + 30;
+  const nY = (n, j) => h * .06 + (j + .5) * (h * .88) / n, pY = k => sTop + (k + .5) * sH / 784;
+  const tileS = Math.min(h * .88 / 16 * .92, 38);
+  return { img, ix, iy, cell, sx, sTop, sH, sW, L1, L2, O, r, bx, bw: w - bx - 46, nY, pY, tileS };
+}
+function weightTile(n, j) {
+  const c = document.createElement("canvas"); c.width = c.height = 28; const g = c.getContext("2d"), im = g.createImageData(28, 28);
+  const P = rgbOf(css("--pos")), N = rgbOf(css("--neg")), B = rgbOf(css("--panel")); let m = 1e-9;
+  for (let k = 0; k < 784; k++) m = Math.max(m, Math.abs(n.L[0].W[j * 784 + k]));
+  for (let k = 0; k < 784; k++) { const v = n.L[0].W[j * 784 + k] / m, t = Math.min(1, Math.abs(v) * 1.4), C = v > 0 ? P : N; for (let q = 0; q < 3; q++) im.data[k * 4 + q] = B[q] + (C[q] - B[q]) * t; im.data[k * 4 + 3] = 255; }
+  g.putImageData(im, 0, 0); return c;
+}
+const makeTiles = n => Array.from({ length: 16 }, (_, j) => weightTile(n, j));
+function imgCanvas(x, tint) {
+  const c = document.createElement("canvas"); c.width = c.height = 28; const g = c.getContext("2d"), im = g.createImageData(28, 28), T = tint ? rgbOf(tint) : [255, 255, 255];
+  for (let k = 0; k < 784; k++) { const v = clamp(x[k]); im.data[k * 4] = T[0] * v; im.data[k * 4 + 1] = T[1] * v; im.data[k * 4 + 2] = T[2] * v; im.data[k * 4 + 3] = tint ? 255 * v : 255; }
+  g.putImageData(im, 0, 0); return c;
+}
+const gray = v => { const c = Math.round(clamp(v) * 255); return `rgb(${c},${c},${c})`; };
+
+function drawStage() {
+  const { g, w, h } = fitStage(), q = geo(w, h); g.clearRect(0, 0, w, h);
+  const I = css("--ink"), M = css("--muted"), F = css("--fwd"), R = css("--back"), E = css("--edge"), P = css("--panel"), GR = css("--right");
+  const x = view.x, acts = view.acts, grads = view.grads;
+  const front = phase === "forward" ? q.ix + (w * .95 - q.ix) * sub : phase === "backward" ? w * .95 - (w * .95 - q.ix) * sub : null;
+  const reached = xx => phase === "forward" ? xx <= front : phase === "backward" ? xx >= front : true;
+  const showActs = acts && phase !== "unroll" && !(phase === "forward" && false);
+
+  /* drawing (left) */
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = css("--pad"); g.fillRect(q.ix, q.iy, q.img, q.img);
+  if (phase === "unroll") {
+    for (let k = 0; k < 784; k++) { const r = (k / 28) | 0, c = k % 28; if (sub < r / 28 * .62) { g.fillStyle = gray(x[k]); g.fillRect(q.ix + c * q.cell, q.iy + r * q.cell, q.cell + .4, q.cell + .4); } }
+  } else g.drawImage(imgCanvas(x), q.ix, q.iy, q.img, q.img);
+  g.strokeStyle = I; g.lineWidth = 1.5; g.strokeRect(q.ix, q.iy, q.img, q.img);
+  g.textAlign = "center"; g.textBaseline = "middle";
+  if (view.label != null) {
+    g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.fillText(view.testing ? "test drawing" : "your drawing, labeled", q.ix + q.img / 2, q.iy + q.img + 16);
+    g.fillStyle = I; g.font = `800 ${Math.round(q.img * .36)}px ${css("--display")}`; g.fillText(String(view.label), q.ix + q.img / 2, q.iy + q.img + 16 + q.img * .26);
+  } else if (view.testing) { g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.fillText("test drawing", q.ix + q.img / 2, q.iy + q.img + 16); }
+
+  /* input column */
+  const ch = q.sH / 784, colVisible = phase !== "unroll" || sub >= 1;
+  if (phase === "unroll") {
+    for (let k = 0; k < 784; k++) {
+      const r = (k / 28) | 0, c = k % 28, st = r / 28 * .62, lt = ease(clamp((sub - st) / .38)); if (lt <= 0) continue;
+      const x0 = q.ix + c * q.cell, y0 = q.iy + r * q.cell, x1 = q.sx, y1 = q.sTop + k * ch;
+      g.fillStyle = gray(x[k]); g.fillRect(x0 + (x1 - x0) * lt, y0 + (y1 - y0) * lt, q.cell + (q.sW - q.cell) * lt, Math.max(.8, q.cell + (ch - q.cell) * lt));
+    }
+    g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.textAlign = "left"; g.fillText(`row ${Math.min(28, Math.floor(clamp(sub / .62) * 28) + 1)} of 28 → inputs`, q.sx + q.sW + 8, q.sTop + 6);
+  }
+  if (colVisible) {
+    for (let k = 0; k < 784; k++) { g.fillStyle = gray(x[k]); g.fillRect(q.sx, q.sTop + k * ch, q.sW, ch + .35); }
+    g.strokeStyle = phase === "forward" && reached(q.sx) ? F : I; g.lineWidth = phase === "forward" && reached(q.sx) ? 2 : 1; g.strokeRect(q.sx, q.sTop, q.sW, q.sH);
+    g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.textAlign = "center"; g.fillText("784 inputs", q.sx + q.sW / 2, h - 6);
+    // fan to layer 1 (sampled)
+    for (let j = 0; j < 16; j++) for (let k = 5; k < 784; k += 13) {
+      const xa = q.sx + q.sW, xb = q.L1 - q.r - 8 - q.tileS, ya = q.pY(k), yb = q.nY(16, j);
+      g.strokeStyle = rgba(E, .05); g.lineWidth = .6; g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke();
+      if (phase === "forward" && reached(xb) && x[k] > .3) { g.strokeStyle = rgba(F, .12); g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke(); }
+    }
+  }
+
+  /* dense edges layer1->2, layer2->out */
+  const n = net, gmax = grads ? [1, 2].map(l => { let m = 1e-12; for (const v of grads.gW[l]) m = Math.max(m, Math.abs(v)); return m; }) : null;
+  const xs = [null, q.L1, q.L2, q.O];
+  for (let l = 1; l <= 2; l++) {
+    const L = n.L[l]; let mw = 1e-9; for (const v of L.W) mw = Math.max(mw, Math.abs(v));
+    for (let j = 0; j < L.nout; j++) for (let k = 0; k < L.nin; k++) {
+      const wt = L.W[j * L.nin + k], xa = xs[l] + q.r, xb = xs[l + 1] - q.r * (l === 2 ? 1.25 : 1), ya = q.nY(16, k), yb = q.nY(l === 2 ? 10 : 16, j);
+      g.setLineDash(wt < 0 ? [4, 4] : []); g.strokeStyle = rgba(E, .07 + .45 * Math.abs(wt) / mw); g.lineWidth = .4 + 1.6 * Math.abs(wt) / mw;
+      g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke(); g.setLineDash([]);
+      let glow = 0, col = F;
+      if (acts && (phase === "forward" || phase === "check") && reached(xb)) glow = Math.min(1, Math.abs(wt) / mw * acts[l][k] * 1.6) * .85;
+      if (grads && (phase === "backward" || phase === "update") && (phase === "update" || reached(xa))) { col = R; glow = Math.min(1, Math.abs(grads.gW[l][j * L.nin + k]) / gmax[l - 1] * 1.3) * (phase === "update" ? .5 * (1 - sub) : .95); }
+      if (glow > .04) { g.strokeStyle = rgba(col, glow); g.lineWidth = 1 + 2.5 * glow; g.beginPath(); g.moveTo(xa, ya); g.lineTo(xb, yb); g.stroke(); }
+    }
+  }
+
+  /* layer-1 weight tiles */
+  if (!tiles) tiles = makeTiles(net);
+  for (let j = 0; j < 16; j++) {
+    const tx = q.L1 - q.r - 8 - q.tileS, ty = q.nY(16, j) - q.tileS / 2;
+    if (phase === "update" && prevTiles) { g.globalAlpha = 1; g.drawImage(prevTiles[j], tx, ty, q.tileS, q.tileS); g.globalAlpha = ease(sub); g.drawImage(tiles[j], tx, ty, q.tileS, q.tileS); g.globalAlpha = 1; }
+    else g.drawImage(tiles[j], tx, ty, q.tileS, q.tileS);
+    if (grads && (phase === "backward" || phase === "update") && (phase === "update" || reached(tx))) {
+      let m = 1e-12; for (const v of grads.dz[0]) m = Math.max(m, Math.abs(v)); const v = Math.abs(grads.dz[0][j]) / m;
+      if (v > .05) { g.globalAlpha = phase === "update" ? 1 - sub : 1; g.drawImage(imgCanvas(x.map(p => p * v), R), tx, ty, q.tileS, q.tileS); g.globalAlpha = 1; }
+    }
+    g.strokeStyle = rgba(I, .35); g.lineWidth = 1; g.strokeRect(tx, ty, q.tileS, q.tileS);
+  }
+  g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.textAlign = "center"; g.fillText("layer 1 (16)", q.L1 - q.tileS / 2, h - 6); g.fillText("layer 2 (16)", q.L2, h - 6);
+
+  /* neurons */
+  for (let l = 1; l <= 3; l++) for (let j = 0; j < S[l]; j++) {
+    const xx = xs[l], y = q.nY(l === 3 ? 10 : 16, j), r = l === 3 ? q.r * 1.25 : q.r;
+    g.fillStyle = P; g.beginPath(); g.arc(xx, y, r, 0, 7); g.fill();
+    if (acts && phase !== "unroll" && reached(xx)) { g.fillStyle = rgba(F, Math.min(1, acts[l][j]) * (phase === "idle" ? .6 : .95)); g.beginPath(); g.arc(xx, y, r, 0, 7); g.fill(); }
+    if (grads && (phase === "backward" || phase === "update") && (phase === "update" || reached(xx))) {
+      const d = grads.dz[l - 1]; let m = 1e-12; for (const v of d) m = Math.max(m, Math.abs(v)); const v = Math.abs(d[j]) / m;
+      g.strokeStyle = rgba(R, (.2 + .8 * v) * (phase === "update" ? 1 - sub : 1)); g.lineWidth = 1.5 + 4 * v; g.beginPath(); g.arc(xx, y, r + 2.5, 0, 7); g.stroke();
+    }
+    g.strokeStyle = I; g.lineWidth = 1.2; g.beginPath(); g.arc(xx, y, r, 0, 7); g.stroke();
+  }
+
+  /* outputs: labels, bars, target, check flash, blame arrows */
+  const showOut = acts && phase !== "unroll" && reached(q.O), p = acts ? acts[3] : null, guess = p ? argmax(p) : -1, tgt = view.label;
+  for (let j = 0; j < 10; j++) {
+    const y = q.nY(10, j), bh = q.r * 1.3;
+    g.fillStyle = I; g.font = `700 ${Math.round(q.r * 1.3)}px ${css("--mono")}`; g.textAlign = "right"; g.fillText(String(j), q.O - q.r * 1.25 - 8, y);
+    g.fillStyle = rgba(E, .18); g.fillRect(q.bx, y - bh / 2, q.bw, bh);
+    if (showOut) {
+      g.fillStyle = j === guess ? I : rgba(F, .85); g.fillRect(q.bx, y - bh / 2, q.bw * p[j], bh);
+      g.fillStyle = M; g.font = `700 12px ${css("--mono")}`; g.textAlign = "left"; g.fillText(pct(p[j]), q.bx + q.bw + 6, y);
+    }
+    if (tgt === j) { g.strokeStyle = GR; g.lineWidth = 2.5; g.strokeRect(q.bx - 2, y - bh / 2 - 2, q.bw + 4, bh + 4); }
+    if (grads && phase === "backward" && reached(q.bx)) {
+      const d = grads.dz[2][j]; if (Math.abs(d) > .02) { const ax = q.bx + Math.max(4, q.bw * p[j]) + 12, s = q.r * .7; g.fillStyle = d < 0 ? GR : R; g.beginPath();
+        if (d < 0) { g.moveTo(ax, y - s); g.lineTo(ax + s, y + s * .7); g.lineTo(ax - s, y + s * .7); } else { g.moveTo(ax, y + s); g.lineTo(ax + s, y - s * .7); g.lineTo(ax - s, y - s * .7); } g.closePath(); g.fill(); }
+    }
+  }
+  g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.textAlign = "center"; g.fillText("its answer", q.bx + q.bw / 2, h - 6);
+  if (phase === "check" && tgt != null) {
+    const ok = guess === tgt, col = ok ? GR : R, fl = reduce ? .25 : .35 * (1 - sub) + .08;
+    g.fillStyle = rgba(col, fl); g.fillRect(q.O - q.r * 3, h * .04, w - (q.O - q.r * 3) - 6, h * .9);
+    const gy = q.nY(10, guess), bh = q.r * 1.3; g.strokeStyle = col; g.lineWidth = 3; g.strokeRect(q.bx - 4, gy - bh / 2 - 4, q.bw + 8, bh + 8);
+    g.fillStyle = col; g.font = `800 ${Math.round(q.r * 2.1)}px ${css("--display")}`; g.textAlign = "center";
+    g.fillText(ok ? `✓ Right: it said ${guess}` : `✗ Wrong: it said ${guess}`, q.bx + q.bw / 2, h * .035 + q.r);
+  }
+  // wavefront
+  if (front !== null && !reduce && sub < 1) { const col = phase === "forward" ? F : R, grd = g.createLinearGradient(front - 45, 0, front + 45, 0); grd.addColorStop(0, rgba(col, 0)); grd.addColorStop(.5, rgba(col, .22)); grd.addColorStop(1, rgba(col, 0)); g.fillStyle = grd; g.fillRect(front - 45, 0, 90, h); }
+  $("caption").textContent = caption();
+}
+function caption() {
+  const p = view.acts ? view.acts[3] : null, guess = p ? argmax(p) : -1, t = view.label;
+  if (!examples.length && !view.testing) return "Draw a digit in box 1, choose what number it is, and add it to your examples. Then press Train.";
+  switch (phase) {
+    case "unroll": return "The drawing is 28×28 = 784 pixels. They are unrolled one row at a time into a single column: those are the network's 784 inputs.";
+    case "forward": return "Blue wave: the 784 pixel values flow forward. Each neuron adds up its weighted inputs and fires (lights up) if the total is high.";
+    case "check": return t == null ? "" : guess === t ? `Right! It said ${guess} and the label is ${t}. It was ${pct(p[t])} sure, so there's still a little blame to fix.` : `Wrong. It said ${guess} (${pct(p[guess])}), but the label is ${t}. It gave ${t} only ${pct(p[t])}.`;
+    case "backward": return `Red wave: the blame flows back from the answer. A green triangle means "this should go up" (the right answer, ${t}); a red one means "this should go down." Red on a weight picture marks the pixels whose weights get changed: exactly where the ink is.`;
+    case "update": return `Every weight takes one small step to lower the blame (step size ${lr}). Watch the weight pictures in layer 1 shift. Then the next drawing.`;
+  }
+  if (view.testing) return guess >= 0 ? `Test drawing: it says ${guess}, ${pct(p[guess])} sure. It doesn't learn from this.` : "";
+  if (!rounds) return `Its weights are random, so it hasn't learned anything yet. Press "Train one round" to watch one full round, or "Keep training."`;
+  return `${rounds} rounds so far. Each round is one drawing forward, one check, and one trip back.`;
+}
+
+/* ================= training loop ================= */
+function dur(ph) { const sp = +$("speed").value, base = { unroll: 2600, forward: 1300, check: 900, backward: 1400, update: 800 }[ph]; return sp === 0 ? base : sp === 1 ? base * .4 : 0; }
+function runPhase(ph, done) {
+  phase = ph; sub = 0; const d = reduce ? 0 : dur(ph);
+  if (!d) { sub = 1; drawStage(); done(); return; }
+  const t0 = performance.now();
+  const tick = now => { sub = clamp((now - t0) / d); drawStage(); if (sub < 1) anim = requestAnimationFrame(tick); else done(); };
+  anim = requestAnimationFrame(tick);
+}
+function pickNext() { if (!examples.length) return -1; return (cur + 1) % examples.length; }
+function oneRound(done) {
+  const i = pickNext(); if (i < 0) { done && done(); return; }
+  busy = true; cur = i; const ex = examples[i]; view = { x: ex.x, label: ex.label, acts: null, grads: null, testing: false };
+  renderExamples();
+  const mode = $("unroll").value, doUnroll = mode === "always" || (mode === "first" && !ex.used);
+  ex.used = true;
+  const fwd = () => { view.acts = forward(net, ex.x); runPhase("forward", () => runPhase("check", back)); };
+  const back = () => { view.grads = backward(net, view.acts, ex.label); runPhase("backward", upd); };
+  const upd = () => {
+    const pT = view.acts[3][ex.label]; history.push(-Math.log(Math.max(pT, 1e-9))); rounds++;
+    prevTiles = tiles; applyStep(net, view.grads, lr); tiles = makeTiles(net);
+    runPhase("update", () => { phase = "idle"; view.acts = forward(net, ex.x); view.grads = null; prevTiles = null; drawStage(); updateStats(); busy = false; done && done(); });
+  };
+  if (doUnroll && +$("speed").value < 2) runPhase("unroll", fwd); else fwd();
+}
+function fastRounds(k) { // no animation: many rounds at once
+  for (let r = 0; r < k && examples.length; r++) {
+    cur = pickNext(); const ex = examples[cur]; ex.used = true; const a = forward(net, ex.x); history.push(-Math.log(Math.max(a[3][ex.label], 1e-9))); applyStep(net, backward(net, a, ex.label), lr); rounds++;
+  }
+  tiles = makeTiles(net); const ex = examples[cur]; view = { x: ex.x, label: ex.label, acts: forward(net, ex.x), grads: null, testing: false }; phase = "idle";
+  drawStage(); updateStats(); renderExamples();
+}
+function loop() {
+  if (!keep || !examples.length) { stopKeep(); return; }
+  if (+$("speed").value === 3) { fastRounds(5); anim = requestAnimationFrame(loop); return; }
+  oneRound(() => { if (keep) setTimeout(loop, +$("speed").value === 0 ? 300 : 60); });
+}
+function stopKeep() { keep = false; $("keep").setAttribute("aria-pressed", "false"); $("keep").textContent = "Keep training"; }
+$("one").onclick = () => { if (busy || !examples.length) return; stopKeep(); oneRound(); };
+$("keep").onclick = () => { if (keep) { stopKeep(); return; } if (!examples.length) return; keep = true; $("keep").setAttribute("aria-pressed", "true"); $("keep").textContent = "Pause"; if (!busy) loop(); };
+const SPEEDS = ["watch every wave", "faster waves", "fast (one frame per round)", "fastest (5 rounds per frame)"];
+$("speed").oninput = () => { $("speed-l").textContent = SPEEDS[+$("speed").value]; };
+$("lr").onchange = e => { lr = +e.target.value; $("lr-code").textContent = `learning_rate=${lr}`; };
+$("new-net").onclick = () => { stopKeep(); cancelAnimationFrame(anim); busy = false; seed++; net = makeNet(seed); tiles = makeTiles(net); rounds = 0; history = []; cur = -1; examples.forEach(e => e.used = false); phase = "idle"; view.grads = null; view.acts = examples.length ? forward(net, view.x) : null; drawStage(); updateStats(); renderExamples(); };
+
+/* ================= stats ================= */
+function updateStats() {
+  $("s-rounds").textContent = rounds;
+  if (examples.length) {
+    let right = 0, sure = 0; examples.forEach(e => { const p = forward(net, e.x)[3]; e.last = p; if (argmax(p) === e.label) right++; sure += p[e.label]; });
+    $("s-right").textContent = `${right} of ${examples.length}`; $("s-sure").textContent = pct(sure / examples.length);
+  } else { $("s-right").textContent = "–"; $("s-sure").textContent = "–"; }
+  drawLoss(); renderExamples();
+}
+function drawLoss() {
+  const c = $("lossc"), r = c.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); const w = r.width, h = r.height, pl = 30, pb = 16, pt = 8, pr = 8;
+  const n = Math.max(20, history.length), top = Math.max(2.5, ...history.slice(-400));
+  g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.font = `10px ${css("--mono")}`; g.textAlign = "right"; g.textBaseline = "middle";
+  [0, top].forEach(v => { const y = pt + (1 - v / top) * (h - pt - pb); g.beginPath(); g.moveTo(pl, y); g.lineTo(w - pr, y); g.stroke(); g.fillText(v.toFixed(1), pl - 4, y); });
+  g.textAlign = "left"; g.textBaseline = "top"; g.fillText("round 1", pl, h - pb + 3); g.textAlign = "right"; g.fillText(`round ${n}`, w - pr, h - pb + 3);
+  const start = Math.max(0, history.length - 2000), N = history.length - start || 1;
+  g.fillStyle = css("--back");
+  for (let i = start; i < history.length; i++) { const x = pl + (i - start) / Math.max(N - 1, n - 1) * (w - pl - pr), y = pt + (1 - Math.min(history[i], top) / top) * (h - pt - pb); g.fillRect(x - 1.2, y - 1.2, 2.4, 2.4); }
+}
+function renderExamples() {
+  const el = $("examples"); el.innerHTML = "";
+  examples.forEach((e, i) => {
+    const b = document.createElement("div"); b.className = "ex" + (i === cur ? " cur" : "");
+    b.appendChild(e.thumb);
+    const lab = document.createElement("span"); lab.className = "lab"; lab.textContent = e.label; b.appendChild(lab);
+    if (e.last) { const ok = argmax(e.last) === e.label, s = document.createElement("span"); s.className = "ok"; s.style.background = ok ? css("--right") : css("--back"); s.textContent = ok ? `✓ ${pct(e.last[e.label])}` : `✗ says ${argmax(e.last)}`; b.appendChild(s); }
+    const del = document.createElement("button"); del.className = "del"; del.textContent = "×"; del.setAttribute("aria-label", `Remove this ${e.label}`);
+    del.onclick = () => { if (busy) return; examples.splice(i, 1); if (cur >= examples.length) cur = -1; updateStats(); }; b.appendChild(del);
+    el.appendChild(b);
+  });
+  const counts = {}; examples.forEach(e => counts[e.label] = (counts[e.label] || 0) + 1);
+  const keys = Object.keys(counts).sort();
+  $("ex-summary").textContent = examples.length ? `You've taught it ${keys.map(k => `${counts[k]} × ${k}`).join(", ")}. It cycles through these in order, one per round.` : "No examples yet.";
+}
+$("clear-ex").onclick = () => { if (busy) return; stopKeep(); examples.length = 0; cur = -1; updateStats(); drawStage(); };
+
+/* ================= drawing pads ================= */
+function setupPad(id, onDone) {
+  const pad = $(id), pg = pad.getContext("2d"); let drawing = false, last = null, inked = false;
+  const clear = () => { pg.fillStyle = "#000"; pg.fillRect(0, 0, 280, 280); inked = false; };
+  const pos = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 280, (e.clientY - r.top) / r.height * 280]; };
+  const stroke = (a, b) => { pg.strokeStyle = "#fff"; pg.lineWidth = 20; pg.lineCap = pg.lineJoin = "round"; pg.beginPath(); pg.moveTo(a[0], a[1]); pg.lineTo(b[0], b[1]); pg.stroke(); inked = true; };
+  pad.addEventListener("pointerdown", e => { drawing = true; last = pos(e); pad.setPointerCapture(e.pointerId); stroke(last, last); });
+  pad.addEventListener("pointermove", e => { if (drawing) { const p = pos(e); stroke(last, p); last = p; } });
+  pad.addEventListener("pointerup", () => { if (drawing) { drawing = false; onDone && onDone(); } });
+  clear();
+  return { clear, stroke, get inked() { return inked; }, read: () => preprocess(pg) };
+}
+// Shrink to fit a 20x20 box and center by center of mass in 28x28, the way the standard digit dataset was made.
+function preprocess(pg) {
+  const d = pg.getImageData(0, 0, 280, 280).data, v = new Float32Array(280 * 280); let x0 = 280, y0 = 280, x1 = -1, y1 = -1;
+  for (let i = 0; i < 280 * 280; i++) { v[i] = d[i * 4] / 255; if (v[i] > .1) { const x = i % 280, y = (i / 280) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  if (x1 < 0) return null;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s = 20 / Math.max(bw, bh), tw = Math.max(1, Math.round(bw * s)), th = Math.max(1, Math.round(bh * s)), small = new Float32Array(tw * th);
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) { const sx0 = x0 + tx / s, sx1 = x0 + (tx + 1) / s, sy0 = y0 + ty / s, sy1 = y0 + (ty + 1) / s; let sum = 0, cnt = 0;
+    for (let y = Math.floor(sy0); y < Math.ceil(sy1); y++) for (let x = Math.floor(sx0); x < Math.ceil(sx1); x++) if (x >= 0 && x < 280 && y >= 0 && y < 280) { sum += v[y * 280 + x]; cnt++; } small[ty * tw + tx] = cnt ? sum / cnt : 0; }
+  let mx = 0, my = 0, tot = 0; for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const p = small[y * tw + x]; mx += x * p; my += y * p; tot += p; }
+  const ox = Math.round(14 - mx / tot - .5), oy = Math.round(14 - my / tot - .5), out = new Float32Array(784);
+  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const X = x + ox, Y = y + oy; if (X >= 0 && X < 28 && Y >= 0 && Y < 28) out[Y * 28 + X] = Math.min(1, small[y * tw + x] * 1.15); }
+  return out;
+}
+let chosen = null;
+const pad = setupPad("pad", () => refreshAdd());
+const tpad = setupPad("tpad");
+function digitButtons(el, onPick) { for (let j = 0; j < 10; j++) { const b = document.createElement("button"); b.textContent = j; b.onclick = () => onPick(j, b); el.appendChild(b); } }
+digitButtons($("label-btns"), (j) => { chosen = j; [...$("label-btns").children].forEach((b, k) => b.setAttribute("aria-pressed", k === j)); refreshAdd(); });
+function refreshAdd() { $("add").disabled = !(pad.inked && chosen != null); $("add").textContent = chosen != null ? `Add as a ${chosen}` : "Add to my examples"; }
+function addExample(x, label) {
+  const thumb = imgCanvas(x); examples.push({ x, label, used: false, thumb, last: null });
+  updateStats(); if (!busy && phase === "idle" && !rounds) { view = { x, label, acts: forward(net, x), grads: null, testing: false }; drawStage(); }
+}
+$("add").onclick = () => { const x = pad.read(); if (!x || chosen == null) return; addExample(x, chosen); pad.clear(); refreshAdd(); };
+$("clear").onclick = () => { pad.clear(); refreshAdd(); };
+$("tclear").onclick = () => tpad.clear();
+
+/* ================= test ================= */
+let lastTest = null;
+$("predict").onclick = () => {
+  if (busy) return; stopKeep(); const x = tpad.read(); if (!x) { $("t-verdict").textContent = "Draw a digit on the test pad first."; return; }
+  lastTest = x; view = { x, label: null, acts: forward(net, x), grads: null, testing: true };
+  busy = true; runPhase("forward", () => { phase = "idle"; drawStage(); busy = false; });
+  const p = view.acts[3], best = argmax(p);
+  $("t-verdict").textContent = `It says ${best}, ${pct(p[best])} sure.`;
+  $("test-bars").innerHTML = Array.from(p).map((v, j) => `<span>${j}</span><span class="bar ${j === best ? "best" : ""}"><i style="width:${(v * 100).toFixed(1)}%"></i></span><span>${pct(v)}</span>`).join("");
+  const taught = [...new Set(examples.map(e => e.label))].sort();
+  $("t-note").textContent = !taught.length ? "It hasn't been taught anything, so this is a random guess."
+    : taught.length === 1 ? `It has only ever seen ${taught[0]}s, so as far as it knows, everything is a ${taught[0]}. Teach it a second digit to give it a real choice.`
+    : `It has been taught ${taught.join(", ")}. It can still only lean toward digits it has seen.`;
+};
+digitButtons($("fix-btns"), j => { if (!lastTest) { $("t-verdict").textContent = "Test a drawing first, then you can add it here."; return; } addExample(lastTest, j); $("t-verdict").textContent = `Added that drawing to your examples as a ${j}. Train again to see if it learns it.`; lastTest = null; tpad.clear(); });
+
+/* ================= start: one example "1", clearly marked as a starter ================= */
+(function starter() {
+  pad.stroke([150, 40], [135, 245]); pad.stroke([150, 40], [122, 78]);
+  const x = pad.read(); pad.clear();
+  while (argmax(forward(net, x)[3]) === 1) { seed++; net = makeNet(seed); } // start from a network that gets this first drawing wrong
+  addExample(x, 1); view = { x, label: 1, acts: forward(net, x), grads: null, testing: false };
+})();
+tiles = makeTiles(net); updateStats(); drawStage();
+addEventListener("resize", () => { drawStage(); drawLoss(); });
+window.__teach = { forward, backward, makeNet, examples, get net() { return net; }, get rounds() { return rounds; }, fastRounds, oneRound, get phase() { return phase; } };
+})();
+</script>
+</body>
+</html>
