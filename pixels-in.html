@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixels In</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75,600;75,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one wide stage tells the story left to right, picture -> column of inputs -> one neuron -> the answer.
+   A scene strip under it is the table of contents. Same color language as Network Builder and Digit Trainer. */
+:root{
+  --bg:#f3f1ec; --panel:#fffdf8; --ink:#1b1d24; --muted:#5d6170; --line:#d9d5cc; --edge:#8a8f9e;
+  --fwd:#1f5bff; --back:#e5362d; --pos:#0e9384; --neg:#7b4bd1; --warn:#c77700; --chip:#ebe7df; --pad:#101218;
+  --display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296;
+    --fwd:#5c8bff; --back:#ff5a4f; --pos:#2cc3b0; --neg:#a582f0; --warn:#f0a63a; --chip:#252a35; --pad:#05060a; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296;
+  --fwd:#5c8bff; --back:#ff5a4f; --pos:#2cc3b0; --neg:#a582f0; --warn:#f0a63a; --chip:#252a35; --pad:#05060a; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45}
+.wrap{max-width:1400px;margin:0 auto;padding:20px 18px 40px;display:flex;flex-direction:column;gap:14px}
+h1{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:clamp(2rem,5vw,3.1rem);line-height:.95;margin:0}
+h2{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:1.25rem;margin:0}
+.lede{margin:6px 0 0;color:var(--muted);max-width:72ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+#stage{display:block;width:100%;aspect-ratio:16/9;background:var(--bg);border-radius:10px;cursor:default}
+.scenes{display:flex;flex-wrap:wrap;gap:6px}
+.scenes button{font:700 .85rem var(--body);padding:6px 11px;border-radius:999px;border:1.5px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer}
+.scenes button[aria-current="step"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.caption{margin:0;font-size:1.08rem;min-height:3.2em;max-width:110ch}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button.b{font:inherit;font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+button.b:hover{border-color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--fwd);outline-offset:2px}
+.bottom{display:grid;grid-template-columns:minmax(0,1fr) 230px minmax(0,1fr);gap:14px}
+@media (max-width:1000px){.bottom{grid-template-columns:1fr}}
+#gallery{display:grid;grid-template-columns:repeat(20,1fr);gap:2px}
+#gallery button{padding:0;border:2px solid transparent;border-radius:3px;background:var(--pad);aspect-ratio:1/1;cursor:pointer}
+#gallery button.sel{border-color:var(--fwd)}
+#gallery canvas{width:100%;height:100%;image-rendering:pixelated;display:block}
+#pad{width:100%;aspect-ratio:1/1;background:var(--pad);border-radius:8px;touch-action:none;cursor:crosshair}
+input[type=range]{accent-color:var(--fwd);width:100%}
+.hint{color:var(--muted);font-size:.88rem;margin:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Pixels In</h1>
+    <p class="lede">How does a picture get into a neural network? Follow one handwritten digit, pixel by pixel, through the trained network from Digit Trainer.</p>
+  </header>
+
+  <section class="panel">
+    <canvas id="stage" aria-label="Animation stage"></canvas>
+    <p class="caption" id="caption" aria-live="polite">Loading the network…</p>
+    <div class="row" style="justify-content:space-between">
+      <div class="scenes" id="scenes" role="list" aria-label="Scenes"></div>
+      <div class="row">
+        <button class="b" id="back">← Back</button>
+        <button class="b" id="replay">Replay</button>
+        <button class="b primary" id="next">Next →</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="bottom">
+    <section class="panel">
+      <h2>Pick a digit</h2>
+      <div id="gallery"></div>
+      <p class="hint">Test digits the network never studied.</p>
+    </section>
+    <section class="panel">
+      <h2>Or draw one</h2>
+      <canvas id="pad" width="280" height="280" aria-label="Drawing pad"></canvas>
+      <button class="b" id="clear">Clear</button>
+    </section>
+    <section class="panel">
+      <h2>Which network?</h2>
+      <label for="snap" class="mono" id="snap-l">–</label>
+      <input id="snap" type="range" min="0" max="0" value="0" aria-label="How much training the network has had">
+      <p class="hint">Slide left to use the network before it studied anything. Its weights are random, so the weight pictures look like static.</p>
+      <p class="hint">In the scenes with one neuron, click any neuron in the first layer to follow it instead.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(async () => {
+const $ = id => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rgbOf = col => { const c = document.createElement("canvas").getContext("2d"); c.fillStyle = col; const n = parseInt(c.fillStyle.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgba = (col, a) => { const [r, g, b] = rgbOf(col); return `rgba(${r},${g},${b},${a})`; };
+const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const f2 = v => (v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
+
+/* ---------- load the saved training ---------- */
+let meta, buf;
+try {
+  [meta, buf] = await Promise.all([
+    fetch("digit_meta.json").then(r => { if (!r.ok) throw 0; return r.json(); }),
+    fetch("digit_weights.json").then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { const t = atob(j.b64), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u.buffer; })
+  ]);
+} catch (e) { $("caption").textContent = "The network's files did not load. Keep digit_weights.json and digit_meta.json in the same folder as this page, then reload."; return; }
+const S = meta.sizes, N = meta.snaps.length;
+const galPix = Uint8Array.from(atob(meta.gallery.pixels), c => c.charCodeAt(0)), galLab = meta.gallery.labels;
+const galImg = i => Float32Array.from(galPix.subarray(i * 784, i * 784 + 784), v => v / 255);
+function getNet(i) {
+  let off = i * meta.bytes_per_snap; const L = [];
+  for (let l = 0; l < 3; l++) {
+    const nin = S[l], nout = S[l + 1], q = new Int8Array(buf, off, nin * nout); off += nin * nout;
+    const sc = new Float32Array(buf.slice(off, off + 4 * nout)); off += 4 * nout;
+    const b = new Float32Array(buf.slice(off, off + 4 * nout)); off += 4 * nout;
+    const W = new Float32Array(nin * nout); for (let j = 0; j < nout; j++) for (let k = 0; k < nin; k++) W[j * nin + k] = q[j * nin + k] * sc[j];
+    L.push({ W, b, nin, nout });
+  }
+  return { L };
+}
+function forward(net, x) {
+  const a = [x], z = [null];
+  for (let l = 0; l < 3; l++) {
+    const { W, b, nin, nout } = net.L[l], prev = a[l], zz = new Float32Array(nout), out = new Float32Array(nout);
+    for (let j = 0; j < nout; j++) { let s = b[j]; for (let k = 0; k < nin; k++) s += W[j * nin + k] * prev[k]; zz[j] = s; }
+    if (l < 2) for (let j = 0; j < nout; j++) out[j] = 1 / (1 + Math.exp(-zz[j]));
+    else { const m = Math.max(...zz); let s = 0; for (let j = 0; j < nout; j++) { out[j] = Math.exp(zz[j] - m); s += out[j]; } for (let j = 0; j < nout; j++) out[j] /= s; }
+    a.push(out); z.push(zz);
+  }
+  return { a, z };
+}
+
+/* ---------- state ---------- */
+let snapIdx = N - 1, net = getNet(snapIdx), input = galImg(0), sel = 0, run, focus, neuron;
+function recompute(keepNeuron) {
+  run = forward(net, input);
+  // focus pixel: an inked pixel near the center, used for the magnifier
+  let best = 0, bs = -1e9;
+  for (let k = 0; k < 784; k++) { const r = (k / 28) | 0, c = k % 28, s = input[k] * 3 - Math.hypot(r - 13.5, c - 13.5) * .12; if (s > bs) { bs = s; best = k; } }
+  focus = best;
+  if (!keepNeuron) { const a1 = Array.from(run.a[1]), z1 = Array.from(run.z[1]); let best = -1, bv = -1; a1.forEach((a, j) => { if (Math.abs(z1[j]) < 5 && a > bv) { bv = a; best = j; } }); neuron = best >= 0 && bv > .5 ? best : a1.indexOf(Math.max(...a1)); }
+}
+recompute();
+
+/* ---------- scenes ---------- */
+const SCENES = [
+  { name: "1 A picture is numbers", dur: 1600 },
+  { name: "2 Unroll it", dur: 4200 },
+  { name: "3 Wire it up", dur: 1800 },
+  { name: "4 One neuron's weights", dur: 1800 },
+  { name: "5 Multiply", dur: 1800 },
+  { name: "6 Add up and squash", dur: 3200 },
+  { name: "7 All 16 neurons", dur: 2200 },
+  { name: "8 The answer", dur: 2600 },
+];
+let scene = 0, t = 1, anim = 0;
+SCENES.forEach((s, i) => { const b = document.createElement("button"); b.textContent = s.name; b.setAttribute("role", "listitem"); b.onclick = () => go(i); $("scenes").appendChild(b); });
+function go(i, instant) {
+  scene = clamp(i, 0, SCENES.length - 1); cancelAnimationFrame(anim);
+  document.querySelectorAll("#scenes button").forEach((b, k) => k === scene ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current"));
+  if (instant || reduce) { t = 1; draw(); return; }
+  t = 0; const t0 = performance.now(), dur = SCENES[scene].dur;
+  const tick = now => { t = clamp((now - t0) / dur); draw(); if (t < 1) anim = requestAnimationFrame(tick); };
+  anim = requestAnimationFrame(tick);
+}
+$("next").onclick = () => go(scene + 1); $("back").onclick = () => go(scene - 1, true); $("replay").onclick = () => go(scene);
+
+/* ---------- geometry ---------- */
+function geo(w, h) {
+  const G = Math.min(h * .84, w * .3), gx = w * .025, gy = (h - G) / 2, cell = G / 28;
+  const sx = gx + G + w * .07, sTop = h * .05, sH = h * .9, sW = Math.max(10, w * .009);
+  const pY = i => sTop + (i + .5) * sH / 784, sp = sW + 26;
+  const lensX = sx + 2 * sp + sW + w * .04, L1x = w * .74, L2x = w * .83, Ox = w * .9;
+  const nY = (n, j) => h * .07 + (j + .5) * (h * .86) / n;
+  return { G, gx, gy, cell, sx, sTop, sH, sW, sp, pY, lensX, L1x, L2x, Ox, nY };
+}
+const fitStage = () => { const c = $("stage"), r = c.getBoundingClientRect(), d = devicePixelRatio || 1; const W = Math.round(r.width * d), H = Math.round(r.height * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); return { g, w: r.width, h: r.height }; };
+
+function weightColor(v, m, base) { const P = rgbOf(css("--pos")), Ng = rgbOf(css("--neg")), B = rgbOf(base || css("--panel")), tt = Math.min(1, Math.abs(v) / m * 1.4), C = v > 0 ? P : Ng; return `rgb(${B.map((b, i) => Math.round(b + (C[i] - b) * tt)).join(",")})`; }
+
+/* ---------- draw ---------- */
+function draw() {
+  const { g, w, h } = fitStage(), q = geo(w, h); g.clearRect(0, 0, w, h);
+  const I = css("--ink"), M = css("--muted"), F = css("--fwd"), E = css("--edge"), P = css("--panel");
+  const W1 = net.L[0].W, wRow = k => W1[neuron * 784 + k];
+  let wMax = 1e-9; for (let k = 0; k < 784; k++) wMax = Math.max(wMax, Math.abs(wRow(k)));
+  const prod = k => input[k] * wRow(k); let pMax = 1e-9; for (let k = 0; k < 784; k++) pMax = Math.max(pMax, Math.abs(prod(k)));
+  const sc = scene, e = ease(t);
+  g.font = `700 12px ${css("--body")}`; g.textBaseline = "middle";
+
+  /* --- the picture grid (left) --- */
+  const gridMode = sc === 0 ? "numbers" : sc <= 2 ? "image" : sc === 3 ? "weights" : sc === 4 ? "product" : "image";
+  const gridFade = sc === 2 ? .3 : sc === 1 && t >= 1 ? .3 : 1;
+  g.save(); g.globalAlpha = gridFade;
+  for (let k = 0; k < 784; k++) {
+    const r = (k / 28) | 0, c = k % 28, x = q.gx + c * q.cell, y = q.gy + r * q.cell, v = input[k];
+    if (sc === 1 && t < 1 && t >= r / 28 * .62) { g.fillStyle = css("--bg"); g.fillRect(x, y, q.cell + .5, q.cell + .5); continue; }
+    let fill;
+    if (gridMode === "weights") fill = sc === 3 && t < 1 ? mix(gray(v), weightColor(wRow(k), wMax), e) : weightColor(wRow(k), wMax);
+    else if (gridMode === "product") fill = weightColor(prod(k), pMax, css("--pad"));
+    else fill = gray(v);
+    g.fillStyle = fill; g.fillRect(x, y, q.cell + .5, q.cell + .5);
+    if (gridMode === "numbers" && v > 0.005 && q.cell > 13) {
+      g.globalAlpha = gridFade * clamp(t * 2 - .5); g.fillStyle = v > .5 ? "#000" : "#fff"; g.font = `500 ${Math.max(7, q.cell * .36)}px ${css("--mono")}`; g.textAlign = "center";
+      g.fillText(v >= .995 ? "1" : v.toFixed(1).replace(/^0/, ""), x + q.cell / 2, y + q.cell / 2 + .5); g.globalAlpha = gridFade;
+    }
+  }
+  g.strokeStyle = I; g.lineWidth = 1.5; g.strokeRect(q.gx, q.gy, q.G, q.G);
+  if (sc <= 4) { // focus pixel marker
+    const r = (focus / 28) | 0, c = focus % 28; g.strokeStyle = F; g.lineWidth = 2.5; g.strokeRect(q.gx + c * q.cell - 1, q.gy + r * q.cell - 1, q.cell + 2, q.cell + 2);
+  }
+  g.restore();
+  g.fillStyle = M; g.textAlign = "center"; g.font = `700 12px ${css("--body")}`;
+  g.fillText(gridMode === "weights" ? "neuron " + (neuron + 1) + "'s 784 weights, as a picture" : gridMode === "product" ? "pixel × weight" : "28 × 28 = 784 pixels", q.gx + q.G / 2, q.gy + q.G + 16);
+
+  /* --- unroll: pixels fly to the column --- */
+  if (sc === 1) {
+    for (let k = 0; k < 784; k++) {
+      const r = (k / 28) | 0, c = k % 28, start = r / 28 * .62, local = ease(clamp((t - start) / .38));
+      if (local <= 0) continue;
+      const x0 = q.gx + c * q.cell, y0 = q.gy + r * q.cell, x1 = q.sx, y1 = q.pY(k) - q.sH / 784 / 2;
+      const x = x0 + (x1 - x0) * local, y = y0 + (y1 - y0) * local, ww = q.cell + (q.sW - q.cell) * local, hh = q.cell + (q.sH / 784 - q.cell) * local;
+      g.fillStyle = gray(input[k]); g.fillRect(x, y, ww, Math.max(hh, .8));
+      if (local < 1 && input[k] > .3) { g.strokeStyle = rgba(F, .6 * (1 - local)); g.lineWidth = 1; g.strokeRect(x, y, ww, hh); }
+    }
+    // row counter
+    const rowsDone = Math.min(28, Math.floor(clamp(t / .62 * 28 + .5, 0, 28)));
+    g.fillStyle = M; g.textAlign = "left"; g.fillText(`row ${Math.min(28, rowsDone)} of 28`, q.sx + q.sW + 10, q.sTop + 8);
+  }
+  /* --- the column strips --- */
+  const showCol = sc >= 2 || (sc === 1 && t >= 1);
+  if (showCol) {
+    drawStrip(g, q, k => gray(input[k]), q.sx);
+    lbl(g, "pixel", q.sx + q.sW / 2, q.sTop - 10, M);
+    if (sc >= 3) { const a = sc === 3 ? e : 1; g.globalAlpha = a; drawStrip(g, q, k => weightColor(wRow(k), wMax), q.sx + q.sp); lbl(g, "× weight", q.sx + q.sp + q.sW / 2, q.sTop - 10, M); g.globalAlpha = 1; }
+    if (sc >= 4) { const a = sc === 4 ? e : 1; g.globalAlpha = a; drawStrip(g, q, k => weightColor(prod(k), pMax, css("--pad")), q.sx + 2 * q.sp); lbl(g, "= vote", q.sx + 2 * q.sp + q.sW / 2, q.sTop - 10, M); g.globalAlpha = 1; }
+  }
+  /* --- magnifier on a window of 9 inputs --- */
+  if (showCol && sc <= 4) {
+    const win = 4, ks = []; for (let k = focus - win; k <= focus + win; k++) if (k >= 0 && k < 784) ks.push(k);
+    const rowH = Math.min(34, h * .055), ly0 = h / 2 - rowH * ks.length / 2, lx = q.lensX, a = sc === 1 ? 1 : 1;
+    const yA = q.pY(ks[0]) - 2, yB = q.pY(ks[ks.length - 1]) + 2, right = q.sx + (sc >= 4 ? 2 : sc >= 3 ? 1 : 0) * q.sp + q.sW + 3;
+    g.fillStyle = rgba(F, .08); g.beginPath(); g.moveTo(right, yA); g.lineTo(lx - 8, ly0); g.lineTo(lx - 8, ly0 + rowH * ks.length); g.lineTo(right, yB); g.closePath(); g.fill();
+    g.strokeStyle = F; g.lineWidth = 1.5; g.strokeRect(q.sx - 3, yA, right - q.sx + 2, yB - yA);
+    ks.forEach((k, i) => {
+      const y = ly0 + (i + .5) * rowH, v = input[k], cr = rowH * .36;
+      g.fillStyle = gray(v); g.beginPath(); g.arc(lx + cr, y, cr, 0, 7); g.fill(); g.strokeStyle = k === focus ? F : I; g.lineWidth = k === focus ? 2.5 : 1; g.stroke();
+      g.font = `500 ${Math.round(rowH * .38)}px ${css("--mono")}`; g.textAlign = "left"; g.fillStyle = I;
+      let txt = `#${k + 1}  ${v.toFixed(2)}`;
+      if (sc >= 3) txt += `  × ${f2(wRow(k))}`;
+      if (sc >= 4) txt += `  = ${f2(prod(k))}`;
+      g.fillText(txt, lx + 2 * cr + 8, y);
+    });
+    g.fillStyle = M; g.font = `700 12px ${css("--body")}`; g.textAlign = "left";
+    g.fillText(`inputs ${ks[0] + 1}–${ks[ks.length - 1] + 1}, zoomed in`, lx, ly0 - 14);
+    g.fillText(`(pixel ${focus + 1} is row ${((focus / 28) | 0) + 1}, column ${focus % 28 + 1})`, lx, ly0 + rowH * ks.length + 14);
+  }
+
+  /* --- layer 1 neurons and the wiring --- */
+  if (sc >= 2) {
+    const colRight = q.sx + q.sW;
+    const wireA = sc === 2 ? e : sc >= 6 ? .5 : 1;
+    for (let j = 0; j < 16; j++) {
+      const yj = q.nY(16, j), isSel = j === neuron && sc >= 3 && sc <= 5;
+      for (let k = 3; k < 784; k += 9) {
+        if (isSel && sc >= 3) continue;
+        g.strokeStyle = rgba(E, .05 * wireA * (sc >= 3 && sc <= 5 ? .5 : 1)); g.lineWidth = .7;
+        g.beginPath(); g.moveTo(colRight + (sc >= 4 ? 2 * q.sp : sc >= 3 ? q.sp : 0), q.pY(k)); g.lineTo(q.L1x - 12, yj); g.stroke();
+      }
+    }
+    if (sc >= 3 && sc <= 5) { // selected neuron's wires, colored by weight (or vote)
+      const yj = q.nY(16, neuron), from = colRight + (sc >= 4 ? 2 * q.sp : q.sp);
+      for (let k = 0; k < 784; k += 2) {
+        const v = sc >= 4 ? prod(k) / pMax : wRow(k) / wMax; if (Math.abs(v) < .08) continue;
+        g.strokeStyle = rgba(v > 0 ? css("--pos") : css("--neg"), Math.min(.6, Math.abs(v) * .6) * (sc === 3 ? e : 1)); g.lineWidth = .9;
+        g.beginPath(); g.moveTo(from, q.pY(k)); g.lineTo(q.L1x - 12, yj); g.stroke();
+      }
+    }
+    for (let j = 0; j < 16; j++) {
+      const yj = q.nY(16, j), r = Math.min(13, h * .022);
+      let lit = 0;
+      if (sc === 5 && j === neuron) lit = clamp((t - .75) / .25) * run.a[1][j];
+      if (sc === 6) lit = clamp((t * 16 - j) / 1.5) * run.a[1][j];
+      if (sc >= 7) lit = run.a[1][j];
+      g.fillStyle = P; g.beginPath(); g.arc(q.L1x, yj, r, 0, 7); g.fill();
+      if (lit > 0) { g.fillStyle = rgba(F, Math.min(1, lit)); g.beginPath(); g.arc(q.L1x, yj, r, 0, 7); g.fill(); }
+      g.strokeStyle = j === neuron && sc >= 3 && sc <= 6 ? F : I; g.lineWidth = j === neuron && sc >= 3 && sc <= 6 ? 3 : 1.2; g.beginPath(); g.arc(q.L1x, yj, r, 0, 7); g.stroke();
+      if (sc >= 6 && lit > 0) { g.fillStyle = lit > .55 ? "#fff" : I; g.font = `700 ${Math.round(r * .75)}px ${css("--mono")}`; g.textAlign = "center"; g.fillText(run.a[1][j].toFixed(2).replace(/^0/, ""), q.L1x, yj + .5); }
+    }
+    lbl(g, "layer 1 (16 neurons)", q.L1x, h - 10, M);
+  }
+  /* --- scene 6: add up, bias, squash --- */
+  if (sc === 5) {
+    const yj = q.nY(16, neuron), from = q.sx + 2 * q.sp + q.sW;
+    // flying votes
+    if (!reduce && t < .55) {
+      for (let k = 0; k < 784; k++) { const v = prod(k); if (Math.abs(v) < pMax * .15) continue;
+        const s = (k / 784) * .3, lt = ease(clamp((t - s) / .25)); if (lt <= 0 || lt >= 1) continue;
+        const x = from + (q.L1x - from) * lt, y = q.pY(k) + (yj - q.pY(k)) * lt;
+        g.fillStyle = v > 0 ? css("--pos") : css("--neg"); g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); }
+    }
+    let sum = 0; for (let k = 0; k < 784; k++) sum += prod(k);
+    const bias = net.L[0].b[neuron], z = sum + bias, a = run.a[1][neuron];
+    const shownSum = sum * clamp(t / .55);
+    // panel to the left of the neuron
+    const bw = Math.min(260, w * .2), bh = Math.min(200, h * .4), bx = q.L1x - bw - 30, by = clamp(yj - bh / 2, 8, h - bh - 8);
+    g.fillStyle = P; g.strokeStyle = F; g.lineWidth = 2; roundRect(g, bx, by, bw, bh, 10); g.fill(); g.stroke();
+    g.textAlign = "left"; g.fillStyle = I; g.font = `500 ${Math.round(bh * .075)}px ${css("--mono")}`;
+    const lines = [[`sum of 784 votes`, f2(shownSum), 0], [`+ bias`, f2(bias), .58], [`= total`, f2(z), .66]];
+    lines.forEach(([a1, b1, at], i) => { if (t < at) return; g.fillStyle = i === 2 ? F : I; g.fillText(a1, bx + 12, by + 22 + i * bh * .12); g.textAlign = "right"; g.fillText(b1, bx + bw - 12, by + 22 + i * bh * .12); g.textAlign = "left"; });
+    // sigmoid inset
+    if (t >= .7) {
+      const cx0 = bx + 12, cy0 = by + bh * .48, cw = bw - 24, ch = bh * .42, sx = v => cx0 + (clamp(v, -6, 6) + 6) / 12 * cw, sy = v => cy0 + ch - v * ch;
+      g.strokeStyle = css("--line"); g.lineWidth = 1; g.strokeRect(cx0, cy0, cw, ch);
+      g.strokeStyle = I; g.lineWidth = 2; g.beginPath(); for (let i = 0; i <= 60; i++) { const v = -6 + i / 5; const X = sx(v), Y = sy(1 / (1 + Math.exp(-v))); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.stroke();
+      const pr = clamp((t - .7) / .25), zz = -6 + (clamp(z, -6, 6) + 6) * pr, aa = 1 / (1 + Math.exp(-zz));
+      g.fillStyle = F; g.beginPath(); g.arc(sx(zz), sy(aa), 5, 0, 7); g.fill();
+      g.fillStyle = M; g.font = `700 11px ${css("--body")}`; g.textAlign = "left"; g.fillText("squash (sigmoid)", cx0 + 4, cy0 + 10);
+      if (t >= .95) { g.fillStyle = F; g.font = `700 ${Math.round(bh * .08)}px ${css("--mono")}`; g.textAlign = "right"; g.fillText(`fires ${a.toFixed(2)}`, bx + bw - 12, by + bh - 12); }
+    }
+  }
+  /* --- mini weight tiles beside layer 1 in scene 7+ --- */
+  if (sc >= 6) {
+    const ts = Math.min(h * .86 / 16 * .9, 34);
+    for (let j = 0; j < 16; j++) {
+      const yj = q.nY(16, j), x = q.L1x - Math.min(13, h * .022) - 8 - ts, y = yj - ts / 2;
+      let m = 1e-9; for (let k = 0; k < 784; k++) m = Math.max(m, Math.abs(W1[j * 784 + k]));
+      tile(g, x, y, ts, k => weightColor(W1[j * 784 + k], m));
+    }
+  }
+  /* --- scene 8: layer 2 and the answer --- */
+  if (sc >= 7) {
+    const p2 = sc === 7 ? clamp(t / .45) : 1, p3 = sc === 7 ? clamp((t - .45) / .45) : 1, r = Math.min(13, h * .022);
+    const W2 = net.L[1].W, W3 = net.L[2].W;
+    let m2 = 1e-9; for (const v of W2) m2 = Math.max(m2, Math.abs(v)); let m3 = 1e-9; for (const v of W3) m3 = Math.max(m3, Math.abs(v));
+    for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) { const v = W2[j * 16 + k]; g.strokeStyle = rgba(F, Math.min(.7, Math.abs(v) / m2 * run.a[1][k]) * p2); g.lineWidth = 1; g.beginPath(); g.moveTo(q.L1x + r, q.nY(16, k)); g.lineTo(q.L2x - r, q.nY(16, j)); g.stroke(); }
+    for (let j = 0; j < 10; j++) for (let k = 0; k < 16; k++) { const v = W3[j * 16 + k]; g.strokeStyle = rgba(F, Math.min(.7, Math.abs(v) / m3 * run.a[2][k]) * p3); g.lineWidth = 1; g.beginPath(); g.moveTo(q.L2x + r, q.nY(16, k)); g.lineTo(q.Ox - r, q.nY(10, j)); g.stroke(); }
+    for (let j = 0; j < 16; j++) { const y = q.nY(16, j); g.fillStyle = P; g.beginPath(); g.arc(q.L2x, y, r, 0, 7); g.fill(); g.fillStyle = rgba(F, run.a[2][j] * p2); g.beginPath(); g.arc(q.L2x, y, r, 0, 7); g.fill(); g.strokeStyle = I; g.lineWidth = 1.2; g.beginPath(); g.arc(q.L2x, y, r, 0, 7); g.stroke(); }
+    lbl(g, "layer 2", q.L2x, h - 10, M);
+    const pa = Array.from(run.a[3]), best = pa.indexOf(Math.max(...pa)), bx = q.Ox + r + 26, bw = w - bx - 50;
+    for (let j = 0; j < 10; j++) {
+      const y = q.nY(10, j); g.fillStyle = P; g.beginPath(); g.arc(q.Ox, y, r * 1.2, 0, 7); g.fill(); g.fillStyle = rgba(F, pa[j] * p3); g.beginPath(); g.arc(q.Ox, y, r * 1.2, 0, 7); g.fill();
+      g.strokeStyle = I; g.lineWidth = 1.2; g.beginPath(); g.arc(q.Ox, y, r * 1.2, 0, 7); g.stroke();
+      g.fillStyle = I; g.font = `700 ${Math.round(r * 1.1)}px ${css("--mono")}`; g.textAlign = "right"; g.fillText(j, q.Ox - r * 1.2 - 6, y);
+      g.fillStyle = rgba(E, .2); g.fillRect(bx, y - r * .6, bw, r * 1.2); g.fillStyle = j === best ? I : F; g.fillRect(bx, y - r * .6, bw * pa[j] * p3, r * 1.2);
+      g.fillStyle = M; g.font = `700 11px ${css("--mono")}`; g.textAlign = "left"; g.fillText(Math.round(pa[j] * p3 * 100) + "%", bx + bw + 5, y);
+    }
+    lbl(g, "its answer", q.Ox + bw / 2, h - 10, M);
+  }
+  $("caption").textContent = captionText();
+}
+function drawStrip(g, q, colorOf, x) {
+  const ch = q.sH / 784;
+  for (let k = 0; k < 784; k++) { g.fillStyle = colorOf(k); g.fillRect(x, q.sTop + k * ch, q.sW, ch + .35); }
+  g.strokeStyle = css("--ink"); g.lineWidth = 1; g.strokeRect(x, q.sTop, q.sW, q.sH);
+}
+function tile(g, x, y, s, colorOf) { const c = s / 28; for (let k = 0; k < 784; k++) { g.fillStyle = colorOf(k); g.fillRect(x + (k % 28) * c, y + ((k / 28) | 0) * c, c + .3, c + .3); } g.strokeStyle = rgba(css("--ink"), .35); g.lineWidth = 1; g.strokeRect(x, y, s, s); }
+function lbl(g, s, x, y, col) { g.fillStyle = col; g.font = `700 12px ${css("--body")}`; g.textAlign = "center"; g.fillText(s, x, y); }
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function gray(v) { const c = Math.round(clamp(v) * 255); return `rgb(${c},${c},${c})`; }
+function mix(c1, c2, a) { const p = s => s.match(/\d+/g).map(Number), A = p(c1), B = p(c2); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * a)).join(",")})`; }
+
+function captionText() {
+  const W1 = net.L[0].W, k = focus, v = input[k], wv = W1[neuron * 784 + k];
+  let sum = 0; for (let i = 0; i < 784; i++) sum += input[i] * W1[neuron * 784 + i];
+  const bias = net.L[0].b[neuron], a = run.a[1][neuron], pa = Array.from(run.a[3]), best = pa.indexOf(Math.max(...pa));
+  const lit = Array.from(run.a[1]).filter(x => x > .5).length;
+  switch (scene) {
+    case 0: return "To a computer, this picture is 784 numbers: one per pixel, from 0 for black to 1 for full ink. The network never sees a shape, only these numbers.";
+    case 1: return "The network takes its inputs as one long list, not a grid. So the picture is unrolled one row at a time: row 1 goes first, then row 2 underneath it, all the way to row 28. Each of the 784 pixels becomes one input.";
+    case 2: return "Every one of the 784 inputs is connected to every one of the 16 neurons in the first layer. That is 12,544 connections, each with its own weight. (Only a few are drawn.)";
+    case 3: return `Follow neuron ${neuron + 1}. Its 784 weights, put back into a 28×28 grid, make the picture on the left: teal pixels push it to fire, violet pixels push it to stay quiet. Pixel ${k + 1}'s weight is ${f2(wv)}.`;
+    case 4: return `Each pixel is multiplied by its weight. Pixel ${k + 1} is ${v.toFixed(2)} and its weight is ${f2(wv)}, so its vote is ${f2(v * wv)}. Black pixels are 0, so they cast no vote at all: only the ink counts.`;
+    case 5: return `All 784 votes are added up (${f2(sum)}), then the neuron's bias (${f2(bias)}), for a total of ${f2(sum + bias)}. The squash turns any total into a number from 0 to 1. Neuron ${neuron + 1} fires at ${a.toFixed(2)}.`;
+    case 6: return `Every first-layer neuron does the same thing with its own 784 weights. For this digit, ${lit} of the 16 fire above 0.5. Next to each one is the pattern it looks for.`;
+    case 7: return `Layer 2 does the same with the 16 numbers from layer 1, and the 10 outputs do it again with layer 2's 16. The network says ${best}, ${Math.round(pa[best] * 100)}% sure.${galLab[sel] != null && sel >= 0 ? (best === galLab[sel] ? " That's right." : ` The right answer is ${galLab[sel]}.`) : ""}`;
+  }
+}
+
+/* ---------- interaction ---------- */
+$("stage").addEventListener("click", ev => {
+  if (scene < 3 || scene > 6) return;
+  const r = $("stage").getBoundingClientRect(), q = geo(r.width, r.height), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  for (let j = 0; j < 16; j++) if (Math.hypot(x - q.L1x, y - q.nY(16, j)) < 20) { neuron = j; draw(); return; }
+});
+$("stage").addEventListener("mousemove", ev => {
+  const r = $("stage").getBoundingClientRect(), q = geo(r.width, r.height), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  let over = false; if (scene >= 3 && scene <= 6) for (let j = 0; j < 16; j++) if (Math.hypot(x - q.L1x, y - q.nY(16, j)) < 20) over = true;
+  $("stage").style.cursor = over ? "pointer" : "default";
+});
+const gal = $("gallery");
+galLab.forEach((lab, i) => {
+  const b = document.createElement("button"); b.setAttribute("aria-label", `Test digit, a ${lab}`); const c = document.createElement("canvas"); c.width = c.height = 28;
+  const cg = c.getContext("2d"), im = cg.createImageData(28, 28), x = galImg(i); for (let k = 0; k < 784; k++) { const v = Math.round(x[k] * 255); im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = v; im.data[k * 4 + 3] = 255; } cg.putImageData(im, 0, 0);
+  b.appendChild(c); b.onclick = () => { sel = i; input = galImg(i); markSel(); recompute(); go(scene, true); }; gal.appendChild(b);
+});
+function markSel() { [...gal.children].forEach((b, i) => b.classList.toggle("sel", i === sel)); }
+markSel();
+const snap = $("snap"); snap.max = N - 1; snap.value = snapIdx;
+function snapLabel() { const s = meta.snaps[snapIdx]; $("snap-l").textContent = `After ${s.seen.toLocaleString("en-US")} digits studied · ${(s.acc * 100).toFixed(1)}% right on test digits`; }
+snap.oninput = () => { snapIdx = +snap.value; net = getNet(snapIdx); recompute(true); snapLabel(); go(scene, true); };
+snapLabel();
+// drawing pad (same shrink-and-center steps as Digit Trainer)
+const pad = $("pad"), pg = pad.getContext("2d"); pg.fillStyle = "#000"; pg.fillRect(0, 0, 280, 280);
+let drawing = false, last = null;
+const pos = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 280, (e.clientY - r.top) / r.height * 280]; };
+const stroke = (a, b) => { pg.strokeStyle = "#fff"; pg.lineWidth = 20; pg.lineCap = pg.lineJoin = "round"; pg.beginPath(); pg.moveTo(a[0], a[1]); pg.lineTo(b[0], b[1]); pg.stroke(); };
+pad.addEventListener("pointerdown", e => { drawing = true; last = pos(e); pad.setPointerCapture(e.pointerId); stroke(last, last); });
+pad.addEventListener("pointermove", e => { if (drawing) { const p = pos(e); stroke(last, p); last = p; } });
+pad.addEventListener("pointerup", () => { if (!drawing) return; drawing = false; const x = preprocess(); if (x) { input = x; sel = -1; markSel(); recompute(); go(scene, true); } });
+$("clear").onclick = () => { pg.fillStyle = "#000"; pg.fillRect(0, 0, 280, 280); };
+function preprocess() {
+  const d = pg.getImageData(0, 0, 280, 280).data, v = new Float32Array(280 * 280); let x0 = 280, y0 = 280, x1 = -1, y1 = -1;
+  for (let i = 0; i < 280 * 280; i++) { v[i] = d[i * 4] / 255; if (v[i] > .1) { const x = i % 280, y = (i / 280) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  if (x1 < 0) return null;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s = 20 / Math.max(bw, bh), tw = Math.max(1, Math.round(bw * s)), th = Math.max(1, Math.round(bh * s)), small = new Float32Array(tw * th);
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) { const sx0 = x0 + tx / s, sx1 = x0 + (tx + 1) / s, sy0 = y0 + ty / s, sy1 = y0 + (ty + 1) / s; let sum = 0, cnt = 0;
+    for (let y = Math.floor(sy0); y < Math.ceil(sy1); y++) for (let x = Math.floor(sx0); x < Math.ceil(sx1); x++) if (x >= 0 && x < 280 && y >= 0 && y < 280) { sum += v[y * 280 + x]; cnt++; } small[ty * tw + tx] = cnt ? sum / cnt : 0; }
+  let mx = 0, my = 0, tot = 0; for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const p = small[y * tw + x]; mx += x * p; my += y * p; tot += p; }
+  const ox = Math.round(14 - mx / tot - .5), oy = Math.round(14 - my / tot - .5), out = new Float32Array(784);
+  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const X = x + ox, Y = y + oy; if (X >= 0 && X < 28 && Y >= 0 && Y < 28) out[Y * 28 + X] = Math.min(1, small[y * tw + x] * 1.15); }
+  return out;
+}
+addEventListener("resize", () => draw());
+window.__unroll = { go, get scene() { return scene; } };
+go(0);
+})();
+</script>
+</body>
+</html>

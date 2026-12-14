@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75,600;75,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the network diagram is the stage (left, wide); the data and loss sit beside it like a scoreboard.
+   Blue always means the forward pass, red always means the backward pass. Classes use teal and violet so they never collide. */
+:root{
+  --bg:#f3f1ec; --panel:#fffdf8; --ink:#1b1d24; --muted:#5d6170; --line:#d9d5cc; --edge:#8a8f9e;
+  --fwd:#1f5bff; --back:#e5362d; --classA:#0e9384; --classB:#7b4bd1; --chip:#ebe7df;
+  --display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296;
+    --fwd:#5c8bff; --back:#ff5a4f; --classA:#2cc3b0; --classB:#a582f0; --chip:#252a35; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296;
+  --fwd:#5c8bff; --back:#ff5a4f; --classA:#2cc3b0; --classB:#a582f0; --chip:#252a35; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 18px 40px;display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+h1{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:clamp(2rem,5vw,3.2rem);line-height:.95;margin:0;letter-spacing:-.01em}
+h1 .f{color:var(--fwd)} h1 .b{color:var(--back)}
+.lede{margin:6px 0 0;color:var(--muted);max-width:66ch}
+h2{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:1.35rem;margin:0;letter-spacing:.01em;text-wrap:balance}
+.tabs{display:flex;gap:6px}
+.tabs a{font-weight:700;text-decoration:none;color:var(--ink);padding:9px 16px;border-radius:999px;border:1.5px solid var(--line);background:var(--panel)}
+.tabs a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:16px}
+@media (max-width:880px){.grid{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+canvas{display:block;width:100%;border-radius:10px}
+#net{aspect-ratio:16/10;background:var(--bg)}
+#scatter,#scatter1{aspect-ratio:1/1;background:var(--bg);cursor:crosshair}
+#lossc{aspect-ratio:2.2/1;background:var(--bg)}
+.beats{display:flex;flex-wrap:wrap;gap:6px}
+.beat{font-family:var(--mono);font-size:.8rem;font-weight:700;padding:5px 10px;border-radius:999px;background:var(--chip);color:var(--muted)}
+.beat.on{color:#fff}
+.beat.on[data-b="forward"]{background:var(--fwd)} .beat.on[data-b="loss"]{background:var(--ink);color:var(--bg)}
+.beat.on[data-b="backward"]{background:var(--back)} .beat.on[data-b="update"]{background:var(--classB)}
+.caption{min-height:3em;margin:0;font-size:1.02rem}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input[type=number]{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:8px 14px}
+button{cursor:pointer;font-weight:700}
+button:hover{border-color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--fwd);outline-offset:2px}
+input[type=number]{width:5.5em}
+input[type=range]{accent-color:var(--ink);width:100%}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.ctl{display:flex;flex-direction:column;gap:4px}
+.ctl label,.ctl .lab{font-weight:700;font-size:.92rem}
+code,.code{font-family:var(--mono);font-size:.78rem;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{border-left:3px solid var(--ink);padding-left:8px}
+.stat strong{display:block;font-family:var(--mono);font-size:1.35rem;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:.85rem}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.88rem;color:var(--muted)}
+.legend i{display:inline-block;width:22px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.hint{color:var(--muted);font-size:.9rem;margin:0}
+.nudges{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.nudges td,.nudges th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.nudges td.n{font-family:var(--mono)}
+.down{color:var(--classA);font-weight:700} .up{color:var(--back);font-weight:700}
+.view[hidden]{display:none}
+.links{font-size:.9rem;color:var(--muted)} .links a{color:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Network Builder: <span class="f">forward</span> and <span class="b">back</span></h1>
+      <p class="lede">Watch a neural network learn. A blue wave carries a point forward to a guess. A red wave carries the blame back, and every weight shifts a little. Then it repeats.</p>
+    </div>
+    <nav class="tabs" aria-label="Views">
+      <a href="#one-neuron" id="tab-one">One neuron</a>
+      <a href="#network" id="tab-net">Network</a>
+    </nav>
+  </header>
+
+  <!-- ================= NETWORK VIEW ================= -->
+  <section class="view" id="view-net">
+    <div class="grid">
+      <div class="col">
+        <div class="panel">
+          <div class="row" style="justify-content:space-between">
+            <div class="beats" aria-label="The four beats of one training step">
+              <span class="beat" data-b="forward">1 Forward</span>
+              <span class="beat" data-b="loss">2 How wrong?</span>
+              <span class="beat" data-b="backward">3 Backward</span>
+              <span class="beat" data-b="update">4 Update</span>
+            </div>
+            <div class="legend">
+              <span><i style="background:var(--edge)"></i>positive weight</span>
+              <span><i style="background:repeating-linear-gradient(90deg,var(--edge) 0 5px,transparent 5px 9px)"></i>negative weight</span>
+            </div>
+          </div>
+          <canvas id="net" aria-label="Diagram of the network with its current weights"></canvas>
+          <p class="caption" id="caption" aria-live="polite"></p>
+          <div class="row">
+            <button id="b-beat" class="primary">Next beat</button>
+            <button id="b-step">One full step</button>
+            <button id="b-play" aria-pressed="false">Play</button>
+            <button id="b-reset">Start over</button>
+            <div class="ctl" style="flex:1;min-width:180px">
+              <label for="speed">Speed: <span id="speed-l">watch every wave</span></label>
+              <input id="speed" type="range" min="0" max="3" step="1" value="0">
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Settings</h2>
+          <div class="controls">
+            <div class="ctl" style="grid-column:1/-1"><span class="lab">Data</span>
+              <div class="row" id="data-chips"></div><span class="code">which points to learn</span></div>
+            <div class="ctl"><label for="hidden">Neurons per hidden layer</label>
+              <select id="hidden"><option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option></select>
+              <span class="code" id="code-hidden">Dense(4) twice</span></div>
+            <div class="ctl"><label for="act">Squash each neuron?</label>
+              <select id="act"><option value="1" selected>Yes (tanh)</option><option value="0">No (straight sum)</option></select>
+              <span class="code" id="code-act">activation="tanh"</span></div>
+            <div class="ctl"><label for="lr">Step size</label>
+              <select id="lr"><option>0.01</option><option>0.03</option><option>0.1</option><option selected>0.3</option><option>1</option><option>3</option></select>
+              <span class="code" id="code-lr">learning_rate=0.3</span></div>
+            <div class="ctl"><label for="seed">Starting weights</label>
+              <input id="seed" type="number" min="1" max="999" value="2">
+              <span class="code" id="code-seed">seed=2</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="panel">
+          <div class="stats">
+            <div class="stat"><strong id="s-step">0</strong><span>training steps</span></div>
+            <div class="stat"><strong id="s-loss">–</strong><span>loss (how wrong)</span></div>
+            <div class="stat"><strong id="s-acc">–</strong><span>points right</span></div>
+          </div>
+          <canvas id="scatter" aria-label="The training points and the network's current answer for every spot"></canvas>
+          <div class="legend">
+            <span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--classA)" stroke="var(--ink)" stroke-width="1.2"/></svg> should say +1</span>
+            <span><svg width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" fill="none" stroke="var(--classB)" stroke-width="2.5"/></svg> should say −1</span>
+            <span>Ringed point = the one riding the blue wave. Click any point to pick it.</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Loss over time</h2>
+          <canvas id="lossc" aria-label="Loss after each training step"></canvas>
+          <p class="hint" id="params"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ONE NEURON VIEW ================= -->
+  <section class="view" id="view-one" hidden>
+    <div class="grid">
+      <div class="col">
+        <div class="panel">
+          <h2>You are the optimizer</h2>
+          <p class="hint">One neuron: it multiplies across by x and y, adds its bias, and squashes the total with tanh. The line is where its answer flips from −1 to +1. Drag the sliders to make the loss as small as you can.</p>
+          <canvas id="scatter1" aria-label="Points and the single neuron's dividing line"></canvas>
+          <div class="row" id="data-chips1"></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="panel">
+          <div class="stats">
+            <div class="stat"><strong id="o-loss">–</strong><span>loss</span></div>
+            <div class="stat"><strong id="o-acc">–</strong><span>points right</span></div>
+            <div class="stat"><strong id="o-steps">0</strong><span>downhill steps</span></div>
+          </div>
+          <div class="ctl"><label for="w1">Weight on x: <span class="code" id="w1v"></span></label><input id="w1" type="range" min="-4" max="4" step="0.1" value="-1"></div>
+          <div class="ctl"><label for="w2">Weight on y: <span class="code" id="w2v"></span></label><input id="w2" type="range" min="-4" max="4" step="0.1" value="0.5"></div>
+          <div class="ctl"><label for="bb">Bias: <span class="code" id="bv"></span></label><input id="bb" type="range" min="-3" max="3" step="0.1" value="0.8"></div>
+        </div>
+        <div class="panel">
+          <h2>The wiggle test</h2>
+          <p class="hint">Nudge each setting up by 0.01 and watch what happens to the loss. That tells you which way is downhill.</p>
+          <table class="nudges"><thead><tr><th>Setting</th><th>Loss change</th><th>So…</th></tr></thead><tbody id="nudge-body"></tbody></table>
+          <div class="row">
+            <button id="o-down" class="primary">Take one downhill step</button>
+            <button id="o-50">Take 50 steps</button>
+            <button id="o-reset">Reset</button>
+          </div>
+          <p class="hint">Each step moves every setting a little in its downhill direction (step size 0.3). Training a network is this, repeated, for every weight at once.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const Engine = (() => {
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const RULES = {
+    line: (x, y) => y - (0.5 * x - 0.1),
+    quadrants: (x, y) => x * y,
+    ring: (x, y) => 0.42 - (x * x + y * y),
+  };
+  const DATA_SEED = { line: 11, quadrants: 22, ring: 33 };
+  function makeData(kind, n = 60) {
+    const r = rng(DATA_SEED[kind]);
+    const pts = [];
+    let pos = 0, neg = 0;
+    while (pts.length < n) {
+      const x = r() * 2 - 1, y = r() * 2 - 1, s = RULES[kind](x, y);
+      if (Math.abs(s) < 0.06) continue;
+      const t = s > 0 ? 1 : -1;
+      if (t > 0 && pos >= n / 2) continue;
+      if (t < 0 && neg >= n / 2) continue;
+      t > 0 ? pos++ : neg++;
+      pts.push({ x: +x.toFixed(3), y: +y.toFixed(3), t });
+    }
+    return pts;
+  }
+  function makeNet(sizes, seed) {
+    const r = rng((seed * 2654435761) >>> 0);
+    const L = [];
+    for (let l = 0; l < sizes.length - 1; l++) {
+      const W = [], b = [];
+      for (let j = 0; j < sizes[l + 1]; j++) {
+        const row = [];
+        for (let k = 0; k < sizes[l]; k++) row.push(r() * 2 - 1);
+        W.push(row); b.push(0);
+      }
+      L.push({ W, b });
+    }
+    return { sizes: sizes.slice(), L };
+  }
+  // useAct: tanh on hidden layers (the output always uses tanh)
+  function forward(net, inp, useAct) {
+    const a = [inp.slice()];
+    for (let l = 0; l < net.L.length; l++) {
+      const { W, b } = net.L[l], prev = a[l], last = l === net.L.length - 1, out = [];
+      for (let j = 0; j < W.length; j++) {
+        let z = b[j];
+        for (let k = 0; k < prev.length; k++) z += W[j][k] * prev[k];
+        out.push(last || useAct ? Math.tanh(z) : z);
+      }
+      a.push(out);
+    }
+    return a;
+  }
+  function predict(net, x, y, useAct) { const a = forward(net, [x, y], useAct); return a[a.length - 1][0]; }
+  function score(net, data, useAct) {
+    let s = 0, c = 0;
+    for (const p of data) {
+      const o = predict(net, p.x, p.y, useAct);
+      s += (o - p.t) ** 2;
+      if ((o > 0 ? 1 : -1) === p.t) c++;
+    }
+    return { loss: s / data.length, acc: c / data.length };
+  }
+  // mean squared error over all points; returns gradients for every weight and bias
+  function gradients(net, data, useAct) {
+    const gW = net.L.map(l => l.W.map(r => r.map(() => 0)));
+    const gb = net.L.map(l => l.b.map(() => 0));
+    const blame = net.sizes.map(n => new Array(n).fill(0));
+    const n = data.length;
+    let loss = 0;
+    for (const p of data) {
+      const a = forward(net, [p.x, p.y], useAct);
+      const o = a[a.length - 1][0];
+      loss += (o - p.t) ** 2 / n;
+      let da = [2 * (o - p.t) / n];
+      for (let l = net.L.length - 1; l >= 0; l--) {
+        const last = l === net.L.length - 1, cur = a[l + 1], prev = a[l];
+        const dz = da.map((g, j) => (last || useAct) ? g * (1 - cur[j] * cur[j]) : g);
+        dz.forEach((d, j) => {
+          blame[l + 1][j] += Math.abs(d);
+          gb[l][j] += d;
+          for (let k = 0; k < prev.length; k++) gW[l][j][k] += d * prev[k];
+        });
+        const dprev = new Array(prev.length).fill(0);
+        for (let k = 0; k < prev.length; k++)
+          for (let j = 0; j < dz.length; j++) dprev[k] += net.L[l].W[j][k] * dz[j];
+        if (l === 0) dprev.forEach((d, k) => blame[0][k] += Math.abs(d));
+        da = dprev;
+      }
+    }
+    return { gW, gb, loss, blame };
+  }
+  function update(net, g, lr) {
+    net.L.forEach((L, l) => {
+      L.W.forEach((row, j) => row.forEach((w, k) => { row[k] = w - lr * g.gW[l][j][k]; }));
+      L.b.forEach((v, j) => { L.b[j] = v - lr * g.gb[l][j]; });
+    });
+  }
+  const clone = net => JSON.parse(JSON.stringify(net));
+  return { rng, makeData, makeNet, forward, predict, score, gradients, update, clone, RULES };
+})();
+
+
+</script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const DATA_NAMES = { line: "A line", quadrants: "Four corners", ring: "A ring" };
+
+function fit(c) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(10, Math.round(r.width * d)), h = Math.max(10, Math.round(r.height * d));
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+  return { g, w: r.width, h: r.height };
+}
+function hexA(col, a) {
+  const c = document.createElement("canvas").getContext("2d"); c.fillStyle = col; const s = c.fillStyle;
+  if (s.startsWith("#")) { const n = parseInt(s.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+  return s.replace("rgb(", "rgba(").replace(")", `,${a})`);
+}
+
+/* ---------- shared scatter drawing ---------- */
+function drawScatter(c, data, predictFn, extras) {
+  const { g, w, h } = fit(c), pad = 10, S = Math.min(w, h) - 2 * pad;
+  const X = x => pad + (x + 1) / 2 * S, Y = y => pad + (1 - (y + 1) / 2) * S;
+  const A = css("--classA"), B = css("--classB"), N = 44, cell = S / N;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = -1 + (i + .5) / N * 2, y = 1 - (j + .5) / N * 2, p = predictFn(x, y);
+    g.fillStyle = hexA(p > 0 ? A : B, Math.min(.3, Math.abs(p) * .3 + .03));
+    g.fillRect(pad + i * cell, pad + j * cell, cell + .6, cell + .6);
+  }
+  g.strokeStyle = css("--line"); g.lineWidth = 1; g.strokeRect(pad, pad, S, S);
+  data.forEach((p, i) => {
+    const x = X(p.x), y = Y(p.y), ok = (predictFn(p.x, p.y) > 0 ? 1 : -1) === p.t;
+    if (p.t > 0) { g.fillStyle = A; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.strokeStyle = css("--ink"); g.lineWidth = 1.5; g.stroke(); }
+    else { g.fillStyle = css("--panel"); g.fillRect(x - 5.5, y - 5.5, 11, 11); g.strokeStyle = B; g.lineWidth = 3; g.strokeRect(x - 5, y - 5, 10, 10); g.strokeStyle = css("--ink"); g.lineWidth = 1; g.strokeRect(x - 6.5, y - 6.5, 13, 13); }
+    if (!ok) { g.strokeStyle = css("--ink"); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 8, y - 8); g.lineTo(x + 8, y + 8); g.stroke(); }
+  });
+  if (extras) extras(g, X, Y, S, pad);
+  return { X, Y, S, pad };
+}
+function pickPoint(c, data, ev) {
+  const r = c.getBoundingClientRect(), pad = 10, S = Math.min(r.width, r.height) - 2 * pad;
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  let best = -1, bd = 1e9;
+  data.forEach((p, i) => { const x = pad + (p.x + 1) / 2 * S, y = pad + (1 - (p.y + 1) / 2) * S, d = (x - mx) ** 2 + (y - my) ** 2; if (d < bd) { bd = d; best = i; } });
+  return bd < 400 ? best : -1;
+}
+
+/* ================= NETWORK VIEW ================= */
+const st = { kind: "quadrants", hidden: 4, act: true, lr: 0.3, seed: 2 };
+let data, net, steps, history, spot, phase, sub, anim, playing, grads, before, maxGrad, fwdActs;
+const PHASES = ["idle", "forward", "loss", "backward", "update"];
+const SPEED_LABELS = ["watch every wave", "faster waves", "fast (waves blur)", "fastest (no waves)"];
+
+function reset() {
+  stopPlay();
+  data = Engine.makeData(st.kind);
+  net = Engine.makeNet([2, st.hidden, st.hidden, 1], st.seed);
+  steps = 0; history = [Engine.score(net, data, st.act).loss];
+  if (spot == null || spot >= data.length) spot = 0;
+  phase = "idle"; sub = 0; grads = null; before = null; fwdActs = Engine.forward(net, [data[spot].x, data[spot].y], st.act);
+  updateCodes(); render();
+}
+function updateCodes() {
+  $("code-hidden").textContent = `Dense(${st.hidden}) twice`;
+  $("code-act").textContent = st.act ? 'activation="tanh"' : 'activation=None';
+  $("code-lr").textContent = `learning_rate=${st.lr}`;
+  $("code-seed").textContent = `seed=${st.seed}`;
+  const n = 2 * st.hidden + st.hidden + st.hidden * st.hidden + st.hidden + st.hidden + 1;
+  $("params").textContent = `This network has ${n} numbers it can adjust: ${2 * st.hidden + st.hidden * st.hidden + st.hidden} weights and ${2 * st.hidden + 1} biases.`;
+}
+function layerX(l, w) { const L = net.sizes.length, m = 70; return m + l * (w - 2 * m) / (L - 1); }
+function nodeY(l, j, h) { const n = net.sizes[l], m = 46, span = h - 2 * m; return n === 1 ? h / 2 : m + j * span / (n - 1); }
+
+function drawNet() {
+  const c = $("net"), { g, w, h } = fit(c);
+  g.clearRect(0, 0, w, h);
+  const F = css("--fwd"), R = css("--back"), E = css("--edge"), I = css("--ink"), P = css("--panel"), M = css("--muted");
+  const showNet = (phase === "update" && before) ? lerpNet(before, net, sub) : net;
+  const L = net.sizes.length;
+  // edges
+  for (let l = 0; l < L - 1; l++) {
+    const W = showNet.L[l].W;
+    for (let j = 0; j < W.length; j++) for (let k = 0; k < W[j].length; k++) {
+      const x1 = layerX(l, w), y1 = nodeY(l, k, h), x2 = layerX(l + 1, w), y2 = nodeY(l + 1, j, h), wt = W[j][k];
+      g.setLineDash(wt < 0 ? [7, 5] : []);
+      g.lineWidth = 0.8 + Math.min(Math.abs(wt), 3) * 1.7;
+      g.strokeStyle = E;
+      // glow layers
+      let glow = null;
+      if (phase === "forward" && fwdActs) {
+        const done = l < Math.floor(sub * (L - 1)) || (l === Math.floor(sub * (L - 1)));
+        if (done) glow = [F, Math.min(1, Math.abs(wt * fwdActs[l][k]) / 1.2) * .9];
+      } else if ((phase === "backward" || phase === "update") && grads) {
+        const reached = phase === "update" || (L - 2 - l) <= Math.floor(sub * (L - 1));
+        if (reached) glow = [R, Math.min(1, Math.abs(grads.gW[l][j][k]) / maxGrad) * (phase === "update" ? .5 * (1 - sub) : .95)];
+      } else if (phase === "loss" && fwdActs) {
+        glow = [F, Math.min(1, Math.abs(wt * fwdActs[l][k]) / 1.2) * .35];
+      }
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      if (glow && glow[1] > .03) { g.strokeStyle = hexA(glow[0], glow[1]); g.lineWidth += 3; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+      g.setLineDash([]);
+      // traveling pulses
+      const seg = 1 / (L - 1);
+      if (phase === "forward" && !reduce) {
+        const t = (sub - l * seg) / seg;
+        if (t > 0 && t < 1) pulse(g, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, F, 3 + Math.min(1, Math.abs(wt * fwdActs[l][k])) * 4);
+      }
+      if (phase === "backward" && !reduce) {
+        const t = (sub - (L - 2 - l) * seg) / seg;
+        if (t > 0 && t < 1) pulse(g, x2 + (x1 - x2) * t, y2 + (y1 - y2) * t, R, 3 + Math.min(1, Math.abs(grads.gW[l][j][k]) / maxGrad) * 5);
+      }
+    }
+  }
+  // nodes
+  for (let l = 0; l < L; l++) for (let j = 0; j < net.sizes[l]; j++) {
+    const x = layerX(l, w), y = nodeY(l, j, h), r = l === 0 || l === L - 1 ? 22 : 18;
+    g.fillStyle = P; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    let lit = false;
+    if (fwdActs && (phase === "forward" || phase === "loss" || phase === "idle")) {
+      const reached = phase !== "forward" || l <= sub * (L - 1) + 1e-9;
+      if (reached && (phase !== "idle" || steps === 0 || true)) {
+        const a = fwdActs[l][j];
+        g.fillStyle = hexA(F, Math.min(1, Math.abs(a)) * (phase === "idle" ? .35 : .85)); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); lit = true;
+        g.fillStyle = Math.abs(a) > .55 && phase !== "idle" ? "#fff" : I; g.font = "700 12px " + css("--mono"); g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText(fmt(a), x, y);
+      }
+    }
+    if ((phase === "backward" || phase === "update") && grads) {
+      const reached = phase === "update" || (L - 1 - l) <= sub * (L - 1) + 1e-9;
+      if (reached) {
+        const mb = Math.max(...grads.blame.flat(), 1e-9), v = grads.blame[l][j] / mb;
+        g.strokeStyle = hexA(R, .25 + v * .75); g.lineWidth = 2 + v * 6; g.beginPath(); g.arc(x, y, r + 2, 0, 7); g.stroke();
+      }
+    }
+    g.strokeStyle = I; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+    if (!lit) { g.fillStyle = M; g.font = "700 11px " + css("--mono"); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(l === 0 ? (j ? "y" : "x") : "", x, y); }
+  }
+  // labels
+  g.fillStyle = M; g.font = "700 12px " + css("--body"); g.textAlign = "center"; g.textBaseline = "alphabetic";
+  g.fillText("inputs", layerX(0, w), h - 12); g.fillText("guess", layerX(L - 1, w), h - 12);
+  for (let l = 1; l < L - 1; l++) g.fillText("hidden layer " + l, layerX(l, w), h - 12);
+  // output vs target
+  if (fwdActs && (phase === "loss" || phase === "backward")) {
+    const x = layerX(L - 1, w), y = h / 2, p = data[spot];
+    g.fillStyle = I; g.font = "700 13px " + css("--mono"); g.textAlign = "center";
+    g.fillText(`target ${p.t > 0 ? "+1" : "−1"}`, x, y - 34);
+    if (phase === "loss" && !reduce) { g.strokeStyle = hexA(I, .6 * (1 - sub)); g.lineWidth = 3; g.beginPath(); g.arc(x, y, 26 + sub * 18, 0, 7); g.stroke(); }
+  }
+}
+function pulse(g, x, y, col, r) { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = hexA(col, .25); g.beginPath(); g.arc(x, y, r * 2.2, 0, 7); g.fill(); }
+function fmt(v) { const s = Math.abs(v) < .005 ? "0.00" : v.toFixed(2); return s.replace("-", "−"); }
+function lerpNet(a, b, t) { const o = Engine.clone(b); o.L.forEach((L, l) => L.W.forEach((row, j) => row.forEach((_, k) => row[k] = a.L[l].W[j][k] + (b.L[l].W[j][k] - a.L[l].W[j][k]) * t))); return o; }
+
+function drawScatterNet() {
+  const p = data[spot];
+  drawScatter($("scatter"), data, (x, y) => Engine.predict(net, x, y, st.act), (g, X, Y) => {
+    g.strokeStyle = css("--fwd"); g.lineWidth = 3; g.beginPath(); g.arc(X(p.x), Y(p.y), 11, 0, 7); g.stroke();
+  });
+}
+function drawLoss() {
+  const c = $("lossc"), { g, w, h } = fit(c), pl = 44, pr = 12, pt = 12, pb = 26;
+  g.clearRect(0, 0, w, h);
+  const top = Math.max(1, ...history), n = Math.max(history.length - 1, 50);
+  g.strokeStyle = css("--line"); g.lineWidth = 1; g.fillStyle = css("--muted"); g.font = "11px " + css("--mono"); g.textAlign = "right"; g.textBaseline = "middle";
+  [0, top / 2, top].forEach(v => { const y = pt + (1 - v / top) * (h - pt - pb); g.beginPath(); g.moveTo(pl, y); g.lineTo(w - pr, y); g.stroke(); g.fillText(v.toFixed(2), pl - 6, y); });
+  g.textAlign = "center"; g.textBaseline = "top";
+  [0, Math.round(n / 2), n].forEach(s => g.fillText(String(s), pl + s / n * (w - pl - pr), h - pb + 6));
+  g.strokeStyle = css("--back"); g.lineWidth = 2.5; g.beginPath();
+  history.forEach((v, i) => { const x = pl + i / n * (w - pl - pr), y = pt + (1 - Math.min(v, top) / top) * (h - pt - pb); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+  const last = history[history.length - 1], lx = pl + (history.length - 1) / n * (w - pl - pr), ly = pt + (1 - Math.min(last, top) / top) * (h - pt - pb);
+  g.fillStyle = css("--back"); g.beginPath(); g.arc(lx, ly, 4, 0, 7); g.fill();
+}
+function captionText() {
+  const p = data[spot], out = fwdActs ? fwdActs[fwdActs.length - 1][0] : 0;
+  switch (phase) {
+    case "forward": return `Forward: the ringed point (x ${fmt(p.x)}, y ${fmt(p.y)}) flows left to right. Each neuron adds up its weighted inputs, squashes the total, and passes it on.`;
+    case "loss": return `How wrong? For this point the network guessed ${fmt(out)} but the answer is ${p.t > 0 ? "+1" : "−1"}. Averaged over all ${data.length} points, the loss is ${history[history.length - 1].toFixed(3)}. Before the next beat: which connection do you think will get the most blame?`;
+    case "backward": return `Backward: the blame flows right to left. A brighter red line means changing that weight would change the loss more. Blame is multiplied along each path, so it can fade or grow as it travels.`;
+    case "update": return `Update: every weight moves a small step (step size ${st.lr}) in the direction that lowers the loss. Watch the thickest red lines change the most.`;
+    default: return steps === 0 ? `Press "Next beat" to send the first point through. The network starts with random weights, so its first guesses are poor.` : `Step ${steps} done. The background shows the network's answer for every spot: teal means +1, violet means −1. Crossed-out points are wrong.`;
+  }
+}
+function render() {
+  drawNet(); drawScatterNet(); drawLoss();
+  const sc = Engine.score(net, data, st.act);
+  $("s-step").textContent = steps; $("s-loss").textContent = sc.loss.toFixed(3); $("s-acc").textContent = Math.round(sc.acc * 100) + "%";
+  document.querySelectorAll(".beat").forEach(b => b.classList.toggle("on", b.dataset.b === phase));
+  $("caption").textContent = captionText();
+}
+
+/* phase machine */
+function enter(ph) {
+  phase = ph; sub = 0;
+  if (ph === "forward") { fwdActs = Engine.forward(net, [data[spot].x, data[spot].y], st.act); grads = null; }
+  if (ph === "backward") { grads = Engine.gradients(net, data, st.act); maxGrad = Math.max(1e-9, ...grads.gW.flat(2).map(Math.abs)); }
+  if (ph === "update") { before = Engine.clone(net); Engine.update(net, grads, st.lr); steps++; history.push(Engine.score(net, data, st.act).loss); }
+  if (ph === "idle") { fwdActs = Engine.forward(net, [data[spot].x, data[spot].y], st.act); }
+}
+function nextPhase() { const i = PHASES.indexOf(phase); enter(PHASES[(i + 1) % PHASES.length]); }
+function durations() { const s = +$("speed").value; return s === 0 ? { forward: 1500, loss: 900, backward: 1500, update: 900 } : { forward: 600, loss: 300, backward: 600, update: 350 }; }
+function animatePhase(done) {
+  cancelAnimationFrame(anim);
+  if (reduce || phase === "idle") { sub = 1; render(); done && done(); return; }
+  const dur = durations()[phase], t0 = performance.now();
+  const tick = t => { sub = Math.min(1, (t - t0) / dur); render(); if (sub < 1) anim = requestAnimationFrame(tick); else done && done(); };
+  anim = requestAnimationFrame(tick);
+}
+function beat() { stopPlay(); nextPhase(); animatePhase(); }
+function fullStep(done) {
+  cancelAnimationFrame(anim);
+  if (phase === "update") enter("idle");
+  const chain = () => { if (phase === "update") { animatePhase(() => { enter("idle"); render(); done && done(); }); return; } nextPhase(); animatePhase(chain); };
+  if (phase === "idle") chain(); else animatePhase(chain);
+}
+function quickSteps(k) {
+  for (let i = 0; i < k; i++) { const g = Engine.gradients(net, data, st.act); grads = g; Engine.update(net, g, st.lr); steps++; history.push(Engine.score(net, data, st.act).loss); }
+  maxGrad = Math.max(1e-9, ...grads.gW.flat(2).map(Math.abs));
+}
+let fastGlow = 0;
+function play() {
+  playing = true; $("b-play").setAttribute("aria-pressed", "true"); $("b-play").textContent = "Pause";
+  const loop = () => {
+    if (!playing) return;
+    const s = +$("speed").value;
+    if (s <= 1) { fullStep(() => { if (playing) setTimeout(loop, s === 0 ? 250 : 60); }); return; }
+    quickSteps(s === 2 ? 1 : 5);
+    if (s === 2 && !reduce) { phase = (fastGlow++ % 2) ? "backward" : "forward"; sub = 1; fwdActs = Engine.forward(net, [data[spot].x, data[spot].y], st.act); render(); phase = "idle"; setTimeout(loop, 40); }
+    else { phase = "idle"; fwdActs = Engine.forward(net, [data[spot].x, data[spot].y], st.act); render(); anim = requestAnimationFrame(loop); }
+  };
+  loop();
+}
+function stopPlay() { playing = false; cancelAnimationFrame(anim); $("b-play").setAttribute("aria-pressed", "false"); $("b-play").textContent = "Play"; }
+
+$("b-beat").onclick = beat;
+$("b-step").onclick = () => { stopPlay(); fullStep(); };
+$("b-play").onclick = () => playing ? stopPlay() : play();
+$("b-reset").onclick = reset;
+$("speed").oninput = () => { $("speed-l").textContent = SPEED_LABELS[+$("speed").value]; };
+$("hidden").onchange = e => { st.hidden = +e.target.value; reset(); };
+$("act").onchange = e => { st.act = e.target.value === "1"; reset(); };
+$("lr").onchange = e => { st.lr = +e.target.value; updateCodes(); };
+$("seed").onchange = e => { st.seed = Math.max(1, Math.min(999, Math.round(+e.target.value) || 1)); e.target.value = st.seed; reset(); };
+$("scatter").onclick = ev => { const i = pickPoint($("scatter"), data, ev); if (i >= 0) { spot = i; if (phase === "idle" || phase === "forward" || phase === "loss") fwdActs = Engine.forward(net, [data[spot].x, data[spot].y], st.act); render(); } };
+function chips(el, cur, onPick) {
+  el.innerHTML = "";
+  Object.entries(DATA_NAMES).forEach(([k, name]) => { const b = document.createElement("button"); b.textContent = name; b.setAttribute("aria-pressed", k === cur); b.onclick = () => onPick(k); el.appendChild(b); });
+}
+function setKind(k) { st.kind = k; spot = 0; chips($("data-chips"), k, setKind); reset(); }
+chips($("data-chips"), st.kind, setKind);
+
+/* ================= ONE NEURON VIEW ================= */
+const one = { kind: "line", steps: 0 };
+let data1 = Engine.makeData("line");
+const START = { w1: -1, w2: 0.5, b: 0.8 };
+function neuron1() { return { sizes: [2, 1], L: [{ W: [[+$("w1").value, +$("w2").value]], b: [+$("bb").value] }] }; }
+function setNeuron(n) {
+  const c = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  $("w1").value = c(n.L[0].W[0][0], -4, 4); $("w2").value = c(n.L[0].W[0][1], -4, 4); $("bb").value = c(n.L[0].b[0], -3, 3);
+}
+function renderOne() {
+  const n = neuron1(), sc = Engine.score(n, data1, true);
+  $("w1v").textContent = fmt(+$("w1").value); $("w2v").textContent = fmt(+$("w2").value); $("bv").textContent = fmt(+$("bb").value);
+  $("o-loss").textContent = sc.loss.toFixed(3); $("o-acc").textContent = Math.round(sc.acc * 100) + "%"; $("o-steps").textContent = one.steps;
+  drawScatter($("scatter1"), data1, (x, y) => Engine.predict(n, x, y, true), (g, X, Y) => {
+    const w1 = +$("w1").value, w2 = +$("w2").value, b = +$("bb").value, pts = [];
+    if (Math.abs(w2) > 1e-6) { pts.push([-1, (-b + w1) / w2], [1, (-b - w1) / w2]); }
+    else if (Math.abs(w1) > 1e-6) { pts.push([-b / w1, -1], [-b / w1, 1]); }
+    if (pts.length) { g.save(); g.beginPath(); g.rect(X(-1), Y(1), X(1) - X(-1), Y(-1) - Y(1)); g.clip();
+      g.strokeStyle = css("--ink"); g.lineWidth = 3; g.beginPath(); g.moveTo(X(pts[0][0]), Y(pts[0][1])); g.lineTo(X(pts[1][0]), Y(pts[1][1])); g.stroke(); g.restore(); }
+  });
+  const base = sc.loss, rows = [["Weight on x", "w1"], ["Weight on y", "w2"], ["Bias", "bb"]];
+  $("nudge-body").innerHTML = rows.map(([name, id]) => {
+    const el = $(id), v = +el.value; el.value = v + 0.01; const up = Engine.score(neuron1(), data1, true).loss; el.value = v;
+    const d = up - base, verdict = Math.abs(d) < 5e-6 ? "flat here" : d < 0 ? `<span class="down">raise it</span>` : `<span class="up">lower it</span>`;
+    return `<tr><td>${name}</td><td class="n">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(4)}</td><td>${verdict}</td></tr>`;
+  }).join("");
+}
+function downhill(k) {
+  let n = neuron1();
+  for (let i = 0; i < k; i++) { Engine.update(n, Engine.gradients(n, data1, true), 0.3); one.steps++; }
+  setNeuron(n); n = neuron1(); renderOne();
+}
+["w1", "w2", "bb"].forEach(id => $(id).oninput = renderOne);
+$("o-down").onclick = () => downhill(1);
+$("o-50").onclick = () => downhill(50);
+$("o-reset").onclick = () => { $("w1").value = START.w1; $("w2").value = START.w2; $("bb").value = START.b; one.steps = 0; renderOne(); };
+function setKind1(k) { one.kind = k; data1 = Engine.makeData(k); chips($("data-chips1"), k, setKind1); renderOne(); }
+chips($("data-chips1"), "line", setKind1);
+$("scatter1").style.cursor = "default";
+
+/* ---------- views ---------- */
+function route() {
+  const isOne = location.hash === "#one-neuron";
+  $("view-one").hidden = !isOne; $("view-net").hidden = isOne;
+  $("tab-one").toggleAttribute("aria-current", isOne); $("tab-net").toggleAttribute("aria-current", !isOne);
+  if (isOne) { $("tab-one").setAttribute("aria-current", "page"); $("tab-net").removeAttribute("aria-current"); stopPlay(); renderOne(); }
+  else { $("tab-net").setAttribute("aria-current", "page"); $("tab-one").removeAttribute("aria-current"); render(); }
+}
+addEventListener("hashchange", route);
+addEventListener("resize", () => { if (location.hash === "#one-neuron") renderOne(); else render(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", route);
+reset(); route();
+})();
+</script>
+</body>
+</html>
