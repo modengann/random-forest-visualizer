@@ -81,6 +81,7 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
       </select></label>
     <label class="ctl">Step size
       <select id="lr"><option>0.01</option><option>0.03</option><option>0.1</option><option>0.3</option><option>1</option><option>3</option></select></label>
+    <button id="tlBtn">Time-lapse one digit</button>
     <button id="reset">New random network</button>
   </div>
   <div class="hint" id="hint"></div>
@@ -119,6 +120,22 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
     </div>
   </div>
 
+  <div class="card" id="tlBar" hidden style="margin-top:14px">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <b>Time-lapse:</b><span class="muted">one digit through the network as it was at different points in training</span>
+      <span style="flex:1"></span>
+      <button id="tlVal">Random new digit</button><button id="tlTrain">Random training digit</button><button id="tlDraw">Use my drawing</button>
+      <span class="muted" style="font-size:13px">or click a square in the field</span>
+      <button id="tlExit">Exit time-lapse</button>
+    </div>
+    <div style="display:flex;gap:12px;align-items:center;margin-top:10px">
+      <button id="tlPlay" class="primary">▶ Play through training</button>
+      <input type="range" id="tlSlider" min="0" max="0" value="0" style="flex:1">
+      <b id="tlLabel" class="num" style="min-width:250px;text-align:right"></b>
+    </div>
+    <canvas id="tlHeat" style="width:100%;height:170px;display:block;margin-top:10px;cursor:pointer"></canvas>
+    <div class="muted" style="font-size:13px;margin-top:4px">Each column is one saved point in training; each row is the network's chance for that answer. The green row is the real label. Click a column to jump there.</div>
+  </div>
   <div class="main">
     <div class="stageWrap"><canvas id="stage"></canvas><div id="loading">Loading 60,000 handwritten digits…</div></div>
   </div>
@@ -317,6 +334,14 @@ const lastGuess = new Int8Array(60000).fill(-1);
 let studiedPass = 0, rightPass = 0, recent = [], recentRight = 0;
 let bins = [], valPoints = [], evalJob = null, evalPending = false, nextMs = 0;
 let view = null, anim = null, sel = null, refs = {};
+// Saved copies of the network during training, for the time-lapse (dense early, sparser later).
+let snapshots = [], nextSnap = 0, tl = null;
+function snapAfter(s) { for (const m of [10, 20, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 12500, 15000, 20000, 25000, 30000, 40000, 50000, 60000]) if (m > s) return m; return (Math.floor(s / 20000) + 1) * 20000; }
+function takeSnapshot() {
+  snapshots.push({ seen, net: cloneNet(net) });
+  if (snapshots.length > 120) snapshots = snapshots.filter((_, i) => i < 30 || i % 2 === 0 || i === snapshots.length - 1);
+  if (tl) tlRefresh(false);
+}
 const cache = makeCache(), grads = makeGrads();
 let panelDirty = true, lastPanel = 0, statsDirty = true, fieldDirtyAll = true;
 
@@ -332,6 +357,7 @@ function resetAll() {
   status.fill(0); lastGuess.fill(-1); studiedPass = rightPass = 0; passN.fill(0); passR.fill(0); recent = []; recentRight = 0;
   bins = []; for (let k = 0; k < 10; k++) bins.push({ ring: [], count: 0, wrong: 0, conf: new Int32Array(10), dirty: true, cv: null });
   valPoints = []; refs = {}; nextMs = msAfter(0);
+  snapshots = [{ seen: 0, net: cloneNet(net) }]; nextSnap = snapAfter(0); if (tl) tlExit();
   requestEval(); fieldDirtyAll = true; statsDirty = true; panelDirty = true; updateButtons();
 }
 function msAfter(s) { for (const m of [50, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000]) if (m > s) return m; return (Math.floor(s / 2500) + 1) * 2500; }
@@ -353,6 +379,7 @@ function record(idx, guess) {
   const b = bins[guess]; b.ring.unshift({ idx, right }); if (b.ring.length > BIN.slots) b.ring.pop();
   b.count++; if (!right) b.wrong++; b.conf[y]++; b.dirty = true;
   seen++; if (seen >= nextMs) { nextMs = msAfter(seen); requestEval(); }
+  if (seen >= nextSnap) { nextSnap = snapAfter(seen); takeSnapshot(); }
   statsDirty = true;
 }
 // Full forward + backward for 1 digit or a batch, kept for display. Does NOT apply the update.
@@ -652,7 +679,7 @@ function render() {
   // output: guess / should-be markers
   if (visOut && kind !== 'batch') {
     ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(X3, yO(v.guess), R3 + 4, 0, 7); ctx.stroke();
-    if (kind === 'single' && (!P || P.past('sort'))) {
+    if ((kind === 'single' && (!P || P.past('sort'))) || (v.tl && v.label !== null)) {
       ctx.strokeStyle = `rgb(${RGB.green})`; ctx.beginPath(); ctx.arc(X3, yO(v.label), R3 + 7, 0, 7); ctx.stroke();
     }
   }
@@ -749,6 +776,11 @@ function drawTag(ctx, P) {
       ctx.fillStyle = '#8b98a9'; ctx.font = '13px system-ui,sans-serif';
       ctx.fillText('all their blame is averaged', cx, y + 24); ctx.fillText('into ONE update', cx, y + 42);
     } else { ctx.fillText('numbers = average of the 32', cx, y); }
+  } else if (v.tl) {
+    ctx.font = 'bold 20px system-ui,sans-serif'; ctx.fillStyle = '#e3e9f0'; ctx.fillText(v.label === null ? 'your drawing' : 'label: ' + v.label, cx, y);
+    const right = v.guess === v.label; ctx.fillStyle = v.label === null ? '#e3e9f0' : right ? `rgb(${RGB.green})` : `rgb(${RGB.red})`;
+    ctx.fillText('guess then: ' + v.guess + (v.label === null ? '' : right ? '  ✓' : '  ✗'), cx, y + 28);
+    ctx.font = '13px system-ui,sans-serif'; ctx.fillStyle = `rgb(${RGB.yellow})`; ctx.fillText(`network after ${v.tlSeen.toLocaleString()} digits`, cx, y + 50);
   } else {
     ctx.font = 'bold 18px system-ui,sans-serif'; ctx.fillStyle = `rgb(${RGB.blue})`; ctx.fillText('your drawing (test)', cx, y);
     if (!P || P.past('f3')) { ctx.fillStyle = '#e3e9f0'; ctx.fillText('guess: ' + v.guess, cx, y + 28); }
@@ -889,7 +921,7 @@ function renderPanel() {
   if (sel.t === 'field') return renderField();
   if (!v) { panel.innerHTML = '<h3>Numbers</h3><p class="muted">Send a digit through first (Play or Step).</p>'; return; }
   let h = '';
-  const who = v.kind === 'batch' ? 'this batch of 32 (averages)' : v.kind === 'test' ? 'your drawing (test only, no blame)' : `digit #${v.idxs[0]} (label ${v.label}, guess ${v.guess})`;
+  const who = v.tl ? `time-lapse — the network as it was after ${v.tlSeen.toLocaleString()} digits (no blame shown)` : v.kind === 'batch' ? 'this batch of 32 (averages)' : v.kind === 'test' ? 'your drawing (test only, no blame)' : `digit #${v.idxs[0]} (label ${v.label}, guess ${v.guess})`;
   if (sel.t === 'n') h = neuronHTML(v, sel.L, sel.j);
   else if (sel.t === 'e') h = edgeHTML(v, sel.L, sel.i, sel.j);
   else if (sel.t === 'px') h = pixelHTML(v, sel.i);
@@ -1066,6 +1098,7 @@ field.addEventListener('click', ev => {
   const cx = Math.floor(((ev.clientX - r.left) * fdpr - fx0) / fcell), cy = Math.floor((ev.clientY - r.top) * fdpr / fcell);
   let best = -1;
   for (let d = 0; d <= 2 && best < 0; d++) for (let dy = -d; dy <= d && best < 0; dy++) for (let dx = -d; dx <= d; dx++) { const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < FW && y < FH && idxAt[y * FW + x] >= 0) { best = idxAt[y * FW + x]; break; } }
+  if (best >= 0 && tl) { tlChoose('train', best); return; }
   if (best >= 0) { sel = { t: 'field', idx: best }; panelDirty = true; placePanel('right'); }
 });
 
@@ -1101,6 +1134,7 @@ function drawChart() {
 const $ = id => document.getElementById(id);
 function updateButtons() {
   $('play').textContent = playing ? '❚❚ Pause' : '▶ Play';
+  $('tlBtn').textContent = tl ? 'Exit time-lapse' : 'Time-lapse one digit';
   $('lr').value = String(stepSizes[mode]);
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
   const watch = isWatch();
@@ -1110,9 +1144,9 @@ function updateButtons() {
     : (watch ? 'Batch of 32: all 32 go forward with the same weights and land in their bins. Their blame is <b>averaged</b> into a single update, so the network changes once per 32 digits.'
       : 'Batches of 32, too fast to animate: the network shows the most recent batch (averages).');
 }
-$('play').onclick = () => { if (!ready) return; playing = !playing; if (playing && anim && anim.v.kind === 'test') anim = null; updateButtons(); };
+$('play').onclick = () => { if (!ready) return; if (tl) tlExit(); playing = !playing; if (playing && anim && anim.v.kind === 'test') anim = null; updateButtons(); };
 $('step').onclick = () => {
-  if (!ready) return; playing = false; updateButtons();
+  if (!ready) return; if (tl) tlExit(); playing = false; updateButtons();
   if (anim) { finishAnim(); }
   startNextDigit(WATCH[speed] || WATCH.normal);
 };
@@ -1148,7 +1182,7 @@ function padToInput() {   // MNIST-style: fit into 20×20, then center by center
   return out;
 }
 $('padSend').onclick = () => {
-  if (!ready) return; const x = padToInput(); if (!x) { $('padResult').innerHTML = '<p class="muted">Draw a digit first.</p>'; return; }
+  if (!ready) return; if (tl) tlExit(); const x = padToInput(); if (!x) { $('padResult').innerHTML = '<p class="muted">Draw a digit first.</p>'; return; }
   playing = false; updateButtons(); finishAnim();
   setInput(cache, x); forward(net, cache);
   const v = { kind: 'test', idxs: [], n: 1, x, labels: [], guesses: [cache.guess], guess: cache.guess, step: stepSizes[mode], applied: true, flash: null };
@@ -1160,18 +1194,82 @@ $('padSend').onclick = () => {
     order10.map(k => `<span>${k}</span><div class="bar"><span style="width:${(v.p[k] * 100).toFixed(1)}%;${k === v.guess ? '' : 'opacity:.55'}"></span></div><span class="num">${(v.p[k] * 100).toFixed(1)}%</span>`).join('') + '</div>';
 };
 
+// ======================= time-lapse =======================
+// One digit, sent through each saved copy of the network. Nothing trains while this is open.
+const tlBar = document.getElementById('tlBar'), tlSlider = document.getElementById('tlSlider'), tlHeat = document.getElementById('tlHeat'), tlHctx = tlHeat.getContext('2d');
+function withNet(n, fn) { const live = net; net = n; try { return fn(); } finally { net = live; } }
+function tlViewAt(si) {
+  const S = snapshots[si];
+  return withNet(S.net, () => {
+    setInput(cache, tl.x); forward(net, cache);
+    const v = { kind: 'test', tl: true, tlSeen: S.seen, idxs: [], n: 1, x: tl.x, cv: tl.cv, label: tl.label, guesses: [cache.guess], guess: cache.guess, step: stepSizes[mode], applied: true, flash: null };
+    for (const k of ['z1', 'a1', 'z2', 'a2', 'z3', 'p']) v[k] = cache[k].slice();
+    return v;
+  });
+}
+function tlRefresh(keepEnd) {
+  const atEnd = tl.si >= snapshots.length - 2;
+  tl.probs = snapshots.map(S => withNet(S.net, () => { setInput(cache, tl.x); forward(net, cache); return cache.p.slice(); }));
+  tlSlider.max = snapshots.length - 1; if (keepEnd !== false || atEnd) tl.si = Math.min(tl.si, snapshots.length - 1);
+  tlShow();
+}
+function tlShow() { tlSlider.value = tl.si; view = tlViewAt(tl.si); panelDirty = true; const S = snapshots[tl.si]; $('tlLabel').textContent = `after ${S.seen.toLocaleString()} digits studied (${tl.si + 1} of ${snapshots.length})`; drawHeat(); }
+function tlChoose(src, idx) {
+  let x, label, cvSrc = null;
+  if (src === 'draw') { x = padToInput(); if (!x) { $('padResult').innerHTML = '<p class="muted">Draw a digit on the pad first, then press “Use my drawing”.</p>'; document.getElementById('pad').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; } label = null; }
+  else { const X = src === 'val' ? VX : TX, Y = src === 'val' ? VY : TY; x = new Float64Array(784); for (let i = 0; i < 784; i++) x[i] = X[idx * 784 + i] / 255; label = Y[idx]; }
+  tl = Object.assign(tl || {}, { src, idx, x, label, cv: floatCanvas(x), si: 0, playing: false, acc: 0 });
+  sel = null; tlRefresh(); $('tlPlay').textContent = '▶ Play through training';
+}
+function tlOpen() {
+  if (!ready) return; playing = false; finishAnim(); updateButtons();
+  tl = { si: 0 }; tlBar.hidden = false;
+  tlChoose('val', Math.floor(Math.random() * 10000));
+  updateButtons(); updateHintTL();
+  tlBar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function tlExit() { tl = null; tlBar.hidden = true; view = null; sel = null; panelDirty = true; updateButtons(); }
+function updateHintTL() { $('hint').innerHTML = snapshots.length < 5 ? '<b>Train the network first</b> (Play), then come back: the time-lapse uses copies of the network saved as it trains.' : 'Time-lapse: drag the slider or press Play. Watch the connections this digit uses thicken, the numbers in the neurons change, and the guess settle on an answer. Click anything for its numbers at that moment.'; }
+function drawHeat() {
+  const r = tlHeat.getBoundingClientRect(), d = window.devicePixelRatio || 1; if (!r.width || !tl || !tl.probs) return;
+  if (tlHeat.width !== Math.round(r.width * d)) { tlHeat.width = Math.round(r.width * d); tlHeat.height = Math.round(r.height * d); }
+  const ctx = tlHctx, w = r.width, h = r.height, L = 26, T = 4, B = 18, n = tl.probs.length, cw = (w - L - 4) / n, rh = (h - T - B) / 10;
+  ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, w, h);
+  ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let k = 0; k < 10; k++) { ctx.fillStyle = k === tl.label ? `rgb(${RGB.green})` : '#8b98a9'; ctx.fillText(k, L - 8, T + (k + .5) * rh); }
+  tl.probs.forEach((p, c) => { for (let k = 0; k < 10; k++) { const a = p[k]; ctx.fillStyle = `rgba(${k === tl.label ? RGB.green : RGB.blue},${Math.max(.04, a)})`; ctx.fillRect(L + c * cw + .5, T + k * rh + .5, Math.max(1, cw - 1), rh - 1); } });
+  if (tl.label !== null) { ctx.strokeStyle = `rgba(${RGB.green},.8)`; ctx.lineWidth = 1; ctx.strokeRect(L, T + tl.label * rh, n * cw, rh); }
+  ctx.strokeStyle = `rgb(${RGB.yellow})`; ctx.lineWidth = 2; ctx.strokeRect(L + tl.si * cw, T, cw, 10 * rh);
+  ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#8b98a9'; ctx.textAlign = 'left'; ctx.fillText('start (random)', L, h - 4);
+  ctx.textAlign = 'right'; ctx.fillText(`after ${snapshots[n - 1].seen.toLocaleString()} digits`, w - 4, h - 4);
+}
+tlHeat.addEventListener('click', ev => { if (!tl || !tl.probs) return; const r = tlHeat.getBoundingClientRect(); const c = Math.floor((ev.clientX - r.left - 26) / ((r.width - 30) / tl.probs.length)); if (c >= 0 && c < tl.probs.length) { tl.si = c; tl.playing = false; $('tlPlay').textContent = '▶ Play through training'; tlShow(); } });
+tlSlider.addEventListener('input', () => { if (!tl) return; tl.si = +tlSlider.value; tl.playing = false; $('tlPlay').textContent = '▶ Play through training'; tlShow(); });
+$('tlBtn').onclick = () => tl ? tlExit() : tlOpen();
+$('tlExit').onclick = tlExit;
+$('tlVal').onclick = () => tlChoose('val', Math.floor(Math.random() * 10000));
+$('tlTrain').onclick = () => tlChoose('train', Math.floor(Math.random() * 60000));
+$('tlDraw').onclick = () => tlChoose('draw');
+$('tlPlay').onclick = () => { if (!tl) return; if (!tl.playing && tl.si >= snapshots.length - 1) tl.si = 0; tl.playing = !tl.playing; tl.acc = 0; $('tlPlay').textContent = tl.playing ? '❚❚ Pause' : '▶ Play through training'; tlShow(); };
+function tlTick(dt) { if (!tl.playing) return; tl.acc += dt; if (tl.acc < .55) return; tl.acc = 0; if (tl.si < snapshots.length - 1) { tl.si++; tlShow(); } else { tl.playing = false; $('tlPlay').textContent = '▶ Play through training'; } }
+
 // ======================= main loop =======================
 let lastT = performance.now(), blinkT = 0;
 function tick(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (ready) {
     if (evalJob) stepEval();
-    if (anim) advanceAnim(dt);
-    else if (playing) { if (isWatch()) startNextDigit(WATCH[speed]); else flowStep(dt); }
-    render();
+    if (tl) {
+      tlTick(dt); const S = snapshots[tl.si];
+      withNet(S.net, () => { render(); if (panelDirty) renderPanel(); });
+    } else {
+      if (anim) advanceAnim(dt);
+      else if (playing) { if (isWatch()) startNextDigit(WATCH[speed]); else flowStep(dt); }
+      render();
+      if (panelDirty && (!playing || isWatch() || now - lastPanel > 300)) renderPanel();
+    }
     blinkT += dt; drawField(Math.floor(blinkT * 4) % 2 === 0);
     if (statsDirty) updateStats();
-    if (panelDirty && (!playing || isWatch() || now - lastPanel > 300)) renderPanel();
   }
   requestAnimationFrame(tick);
 }
