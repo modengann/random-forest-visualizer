@@ -86,7 +86,7 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
   <div class="hint" id="hint"></div>
   <div class="key">
     <span><i style="background:var(--blue)"></i>forward pass</span>
-    <span><i style="background:var(--red)"></i>blame flowing back (brighter = bigger change coming)</span>
+    <span><i style="background:var(--red)"></i>blame: about to go down</span><span><i style="background:#ffa53c"></i>blame: about to go up</span><span>(brighter = bigger change coming)</span>
     <span><i style="background:var(--teal)"></i>positive weight</span>
     <span><i style="background:var(--violet)"></i>negative weight</span>
     <span><i style="background:var(--green)"></i>right</span>
@@ -273,7 +273,9 @@ const yO = k => 320 + (k - 4.5) * 57;
 const BIN = { x: 1085, w: 340, h: 48, cols: 17, slots: 34 };
 const px = i => IMG.x + (i % 28) * IMG.s + IMG.s / 2;
 const py = i => IMG.y + Math.floor(i / 28) * IMG.s + IMG.s / 2;
-const RGB = { blue: '78,161,255', red: '255,90,90', teal: '46,196,182', violet: '155,107,255', green: '63,185,80', yellow: '255,211,78', white: '255,255,255' };
+const RGB = { blue: '78,161,255', red: '255,90,90', orange: '255,165,60', teal: '46,196,182', violet: '155,107,255', green: '63,185,80', yellow: '255,211,78', white: '255,255,255' };
+// direction of a coming change: gradient > 0 means the value goes DOWN (red), < 0 means it goes UP (orange)
+const dc = g => g > 0 ? RGB.red : RGB.orange;
 const binTop = k => yO(k) - BIN.h / 2;
 const slotXY = (k, s) => [BIN.x + 7 + (s % BIN.cols) * 15, binTop(k) + 6 + Math.floor(s / BIN.cols) * 18];
 
@@ -611,10 +613,10 @@ function render() {
         return null;
       };
       const s3 = bl(3), s2 = bl(2), s1 = bl(1), F = v.flash;
-      if (s3) for (let k = 0; k < 10; k++) for (let i = 0; i < 16; i++) { const f = F.W3[k * 16 + i]; if (f < .04) continue; const x1 = X3 - R3, y1 = yO(k); over.add(x1, y1, lerp(x1, X2 + R1, s3.p), lerp(y1, yH(i), s3.p), RGB.red, .75 * f * s3.a, .5 + 2.2 * f); head(lerp(x1, X2 + R1, s3.p), lerp(y1, yH(i), s3.p), RGB.red, f, s3.p); }
-      if (s2) for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) { const f = F.W2[j * 16 + i]; if (f < .04) continue; const x1 = X2 - R1, y1 = yH(j); over.add(x1, y1, lerp(x1, X1 + R1, s2.p), lerp(y1, yH(i), s2.p), RGB.red, .75 * f * s2.a, .5 + 2.2 * f); head(lerp(x1, X1 + R1, s2.p), lerp(y1, yH(i), s2.p), RGB.red, f, s2.p); }
+      if (s3) for (let k = 0; k < 10; k++) for (let i = 0; i < 16; i++) { const f = F.W3[k * 16 + i]; if (f < .015) continue; const x1 = X3 - R3, y1 = yO(k); over.add(x1, y1, lerp(x1, X2 + R1, s3.p), lerp(y1, yH(i), s3.p), dc(v.gW3[k * 16 + i]), .75 * f * s3.a, .5 + 2.2 * f); head(lerp(x1, X2 + R1, s3.p), lerp(y1, yH(i), s3.p), dc(v.gW3[k * 16 + i]), f, s3.p); }
+      if (s2) for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) { const f = F.W2[j * 16 + i]; if (f < .04) continue; const x1 = X2 - R1, y1 = yH(j); over.add(x1, y1, lerp(x1, X1 + R1, s2.p), lerp(y1, yH(i), s2.p), dc(v.gW2[j * 16 + i]), .75 * f * s2.a, .5 + 2.2 * f); head(lerp(x1, X1 + R1, s2.p), lerp(y1, yH(i), s2.p), dc(v.gW2[j * 16 + i]), f, s2.p); }
       if (s1) {
-        if (W1ok) { for (const i of lit) for (let j = 0; j < 16; j++) { const f = F.W1[j * 784 + i]; if (f < .06) continue; const x1 = X1 - R1, y1 = yH(j); over.add(x1, y1, lerp(x1, px(i), s1.p), lerp(y1, py(i), s1.p), RGB.red, f * s1.a * .45, .4 + 1.1 * f); } }
+        if (W1ok) { for (const i of lit) for (let j = 0; j < 16; j++) { const f = F.W1[j * 784 + i]; if (f < .06) continue; const x1 = X1 - R1, y1 = yH(j); over.add(x1, y1, lerp(x1, px(i), s1.p), lerp(y1, py(i), s1.p), dc(v.gW1[j * 784 + i]), f * s1.a * .45, .4 + 1.1 * f); } }
         else for (let j = 0; j < 16; j++) { const f = F.W1n[j]; const x1 = X1 - R1, y1 = yH(j); over.add(x1, y1, lerp(x1, IMG.x + 140, s1.p), lerp(y1, IMG.y + 70, s1.p), RGB.red, f * s1.a, .8 + 3 * f); head(lerp(x1, IMG.x + 140, s1.p), lerp(y1, IMG.y + 70, s1.p), RGB.red, f, s1.p); }
       }
     }
@@ -644,9 +646,9 @@ function render() {
   const rH1 = ring(1), rH2 = ring(2), rO = ring(3);
   const bH1 = v && v.flash ? burst(blameArrive[1]) : 0, bH2 = v && v.flash ? burst(blameArrive[2]) : 0, bO = v && v.flash ? burst(blameArrive[3]) : 0;
   const fH1 = burst('f1'), fH2 = burst('f2'), fO = burst('f3');
-  for (let j = 0; j < 16; j++) drawNeuron(ctx, X1, yH(j), R1, visH1 ? v.a1[j] : null, rH1 * (v && v.flash ? v.flash.B1[j] : 0), fH1, bH1 * (v && v.flash ? v.flash.B1[j] : 0));
-  for (let j = 0; j < 16; j++) drawNeuron(ctx, X2, yH(j), R1, visH2 ? v.a2[j] : null, rH2 * (v && v.flash ? v.flash.B2[j] : 0), fH2, bH2 * (v && v.flash ? v.flash.B2[j] : 0));
-  for (let k = 0; k < 10; k++) drawNeuron(ctx, X3, yO(k), R3, visOut ? v.p[k] : null, rO * (v && v.flash ? v.flash.B3[k] : 0), fO, bO * (v && v.flash ? v.flash.B3[k] : 0));
+  for (let j = 0; j < 16; j++) drawNeuron(ctx, X1, yH(j), R1, visH1 ? v.a1[j] : null, rH1 * (v && v.flash ? v.flash.B1[j] : 0), fH1, bH1 * (v && v.flash ? v.flash.B1[j] : 0), v && v.gb1 ? dc(v.gb1[j]) : RGB.red);
+  for (let j = 0; j < 16; j++) drawNeuron(ctx, X2, yH(j), R1, visH2 ? v.a2[j] : null, rH2 * (v && v.flash ? v.flash.B2[j] : 0), fH2, bH2 * (v && v.flash ? v.flash.B2[j] : 0), v && v.gb2 ? dc(v.gb2[j]) : RGB.red);
+  for (let k = 0; k < 10; k++) drawNeuron(ctx, X3, yO(k), R3, visOut ? v.p[k] : null, rO * (v && v.flash ? v.flash.B3[k] : 0), fO, bO * (v && v.flash ? v.flash.B3[k] : 0), v && v.gb3 ? dc(v.gb3[k]) : RGB.red);
   // output: guess / should-be markers
   if (visOut && kind !== 'batch') {
     ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(X3, yO(v.guess), R3 + 4, 0, 7); ctx.stroke();
@@ -656,6 +658,24 @@ function render() {
   }
   ctx.font = 'bold 15px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#c9d3df';
   for (let k = 0; k < 10; k++) ctx.fillText(k, X3 + R3 + 9, yO(k) + 5);
+  // every output's blame (δ = probability − target): bar length = size, orange = push up, red = push down
+  if (v && v.flash) {
+    let ba = 0.8;
+    if (P) { const t = P.since(blameArrive[3]); ba = t < 0 ? 0 : Math.min(1, t / 0.3) * (P.at('update') ? 1 - .6 * P.p : 1); }
+    if (ba > 0) {
+      const xr = X3 - R3 - 8;
+      for (let k = 0; k < 10; k++) {
+        const d = v.d3[k], len = Math.min(1, Math.abs(d)) * 62 * Math.min(1, ba * 1.5), y = yO(k), col = dc(d);
+        ctx.fillStyle = `rgba(${col},${.85 * ba})`; ctx.fillRect(xr - len, y - 4, len, 8);
+        const txt = Math.abs(d) < .005 ? '0' : (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2).replace(/^0/, '') + (d < 0 ? ' ↑' : ' ↓');
+        ctx.font = '700 11px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'right';
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(10,14,20,.95)'; ctx.strokeText(txt, xr - len - 4, y + 4);
+        ctx.fillStyle = Math.abs(d) < .005 ? `rgba(139,152,169,${ba})` : `rgba(${col},${ba})`; ctx.fillText(txt, xr - len - 4, y + 4);
+      }
+      ctx.font = '12px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = `rgba(139,152,169,${ba})`;
+      ctx.fillText(v.kind === 'batch' ? 'avg blame = probability − target' : 'blame = probability − target', X3 - 40, yO(9) + 44);
+    }
+  }
 
   drawBins(ctx, P);
   drawFlying(ctx, P);
@@ -666,7 +686,7 @@ function render() {
     ctx.fillText('Press Play (or Step) to send', IMG.x + 70, IMG.y + 62); ctx.fillText('the first digit through', IMG.x + 70, IMG.y + 82);
   }
 }
-function drawNeuron(ctx, x, y, r, a, red, blueBurst, redBurst) {
+function drawNeuron(ctx, x, y, r, a, red, blueBurst, redBurst, rc = RGB.red) {
   // burst = the moment a wave hits this neuron: a glow plus an expanding ring that fades over ~0.45 s
   if (blueBurst > 0 && a !== null) { const e = 1 - blueBurst;
     ctx.fillStyle = `rgba(${RGB.blue},${.45 * blueBurst})`; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, 7); ctx.fill();
@@ -678,10 +698,10 @@ function drawNeuron(ctx, x, y, r, a, red, blueBurst, redBurst) {
     ctx.fillStyle = a > .5 ? '#0a0e14' : '#e3e9f0'; ctx.font = (r > 15 ? '600 11px' : '600 10px') + ' ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign = 'center';
     ctx.fillText(a.toFixed(2).replace(/^0/, ''), x, y + 3.5);
   }
-  if (red > .04) { ctx.strokeStyle = `rgba(${RGB.red},${Math.min(1, red)})`; ctx.lineWidth = 1 + 4 * red; ctx.beginPath(); ctx.arc(x, y, r + 3 + 2 * red, 0, 7); ctx.stroke(); }
+  if (red > .04) { ctx.strokeStyle = `rgba(${rc},${Math.min(1, red)})`; ctx.lineWidth = 1 + 4 * red; ctx.beginPath(); ctx.arc(x, y, r + 3 + 2 * red, 0, 7); ctx.stroke(); }
   if (redBurst > .03) { // redBurst = burst envelope × size of this neuron's change
-    ctx.fillStyle = `rgba(${RGB.red},${.5 * redBurst})`; ctx.beginPath(); ctx.arc(x, y, r + 8 * redBurst, 0, 7); ctx.fill();
-    ctx.strokeStyle = `rgba(${RGB.red},${Math.min(1, redBurst * 1.2)})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r + 6 + 12 * (1 - redBurst), 0, 7); ctx.stroke(); }
+    ctx.fillStyle = `rgba(${rc},${.5 * redBurst})`; ctx.beginPath(); ctx.arc(x, y, r + 8 * redBurst, 0, 7); ctx.fill();
+    ctx.strokeStyle = `rgba(${rc},${Math.min(1, redBurst * 1.2)})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r + 6 + 12 * (1 - redBurst), 0, 7); ctx.stroke(); }
 }
 function drawQueue(ctx, P) {
   ctx.imageSmoothingEnabled = false;
