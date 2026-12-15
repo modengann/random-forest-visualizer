@@ -81,6 +81,7 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
       </select></label>
     <label class="ctl">Step size
       <select id="lr"><option>0.01</option><option>0.03</option><option>0.1</option><option>0.3</option><option>1</option><option>3</option></select></label>
+    <label class="ctl" title="Show each neuron's incoming weights as a small picture"><input type="checkbox" id="heatChk"> Weight pictures</label>
     <button id="tlBtn">Time-lapse one digit</button>
     <button id="reset">New random network</button>
   </div>
@@ -704,6 +705,7 @@ function render() {
     }
   }
 
+  if (showHeat) drawWeightPics(ctx, P);
   drawBins(ctx, P);
   drawFlying(ctx, P);
   drawSelection(ctx);
@@ -712,6 +714,23 @@ function render() {
     ctx.fillStyle = '#8b98a9'; ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('Press Play (or Step) to send', IMG.x + 70, IMG.y + 62); ctx.fillText('the first digit through', IMG.x + 70, IMG.y + 82);
   }
+}
+// ---------- weight pictures: each neuron's incoming weights, teal = positive, violet = negative ----------
+let showHeat = false;
+const heatCv = document.createElement('canvas'); heatCv.width = 28; heatCv.height = 28 * 16; const heatCtx = heatCv.getContext('2d'); const heatImg = heatCtx.createImageData(28, 28 * 16);
+function wColor(w, m) { const t = Math.min(1, Math.abs(w) / (m || 1)), c = w >= 0 ? [46, 196, 182] : [155, 107, 255]; return [14 + (c[0] - 14) * t, 18 + (c[1] - 18) * t, 26 + (c[2] - 26) * t]; }
+function drawWeightPics(ctx, P) {
+  for (let j = 0; j < 16; j++) {
+    let m = 0; for (let i = 0; i < 784; i++) m = Math.max(m, Math.abs(net.W1[j * 784 + i]));
+    for (let i = 0; i < 784; i++) { const c = wColor(net.W1[j * 784 + i], m), o = (j * 784 + i) * 4; heatImg.data[o] = c[0]; heatImg.data[o + 1] = c[1]; heatImg.data[o + 2] = c[2]; heatImg.data[o + 3] = 255; }
+  }
+  heatCtx.putImageData(heatImg, 0, 0); ctx.imageSmoothingEnabled = false;
+  for (let j = 0; j < 16; j++) { const x = X1 - R1 - 37, y = yH(j) - 15; ctx.drawImage(heatCv, 0, j * 28, 28, 28, x, y, 30, 30); ctx.strokeStyle = '#4b5d78'; ctx.lineWidth = 1; ctx.strokeRect(x - .5, y - .5, 31, 31); }
+  const grid = (W, row, x, y, cell) => { let m = 0; for (let i = 0; i < 16; i++) m = Math.max(m, Math.abs(W[row * 16 + i]));
+    for (let i = 0; i < 16; i++) { const c = wColor(W[row * 16 + i], m); ctx.fillStyle = `rgb(${c.map(Math.round).join(',')})`; ctx.fillRect(x + (i % 4) * cell, y + Math.floor(i / 4) * cell, cell, cell); }
+    ctx.strokeStyle = '#4b5d78'; ctx.lineWidth = 1; ctx.strokeRect(x - .5, y - .5, 4 * cell + 1, 4 * cell + 1); };
+  for (let j = 0; j < 16; j++) grid(net.W2, j, X2 - R1 - 30, yH(j) - 12, 6);
+  for (let k = 0; k < 10; k++) grid(net.W3, k, X3 - 8, yO(k) + R3 + 3, 4);
 }
 function drawNeuron(ctx, x, y, r, a, red, blueBurst, redBurst, rc = RGB.red) {
   // burst = the moment a wave hits this neuron: a glow plus an expanding ring that fades over ~0.45 s
@@ -919,6 +938,7 @@ function renderPanel() {
   }
   if (sel.t === 'bin') return renderBin();
   if (sel.t === 'field') return renderField();
+  if (sel.t === 'n') return renderNeuronPanel(v);
   if (!v) { panel.innerHTML = '<h3>Numbers</h3><p class="muted">Send a digit through first (Play or Step).</p>'; return; }
   let h = '';
   const who = v.tl ? `time-lapse — the network as it was after ${v.tlSeen.toLocaleString()} digits (no blame shown)` : v.kind === 'batch' ? 'this batch of 32 (averages)' : v.kind === 'test' ? 'your drawing (test only, no blame)' : `digit #${v.idxs[0]} (label ${v.label}, guess ${v.guess})`;
@@ -926,6 +946,76 @@ function renderPanel() {
   else if (sel.t === 'e') h = edgeHTML(v, sel.L, sel.i, sel.j);
   else if (sel.t === 'px') h = pixelHTML(v, sel.i);
   panel.innerHTML = h + `<p class="muted" style="margin-top:10px">Showing: ${who}. Step size ${v.step}${isB(v) ? ', averaged over 32' : ''}.</p>`;
+}
+// Watching one neuron: its incoming weights redrawn every frame, plus how far each has moved since you started watching.
+let live = {}, detOpen = false;
+function incoming(L, j) { return L === 1 ? net.W1.slice(j * 784, j * 784 + 784) : (L === 2 ? net.W2 : net.W3).slice(j * 16, j * 16 + 16); }
+function biasOf(L, j) { return (L === 1 ? net.b1 : L === 2 ? net.b2 : net.b3)[j]; }
+function renderNeuronPanel(v) {
+  const L = sel.L, j = sel.j, key = L + ':' + j + ':' + seedNo;
+  if (live.key !== key || !document.getElementById('pLive')) {
+    const name = L === 3 ? `Output neuron “${j}”` : `Hidden layer ${L}, neuron ${j + 1}`;
+    live = { key, L, j, start: incoming(L, j), prev: incoming(L, j), b0: biasOf(L, j), updates: 0, scale: 0, flash: null, startSeen: seen };
+    const from = L === 1 ? 'the 784 pixels' : L === 2 ? 'the 16 neurons in hidden layer 1' : 'the 16 neurons in hidden layer 2';
+    panel.innerHTML = `<h3>${name}</h3><div class="muted">Incoming weights, <b>live</b>: one for each connection from ${from}. Press Play and watch them move.</div>
+    <div id="pLive">${L === 1
+      ? `<div style="display:flex;gap:10px;margin-top:8px"><div><div class="muted" style="font-size:12px">weights now</div><canvas id="lvNow" width="28" height="28" style="width:150px;height:150px;image-rendering:pixelated;border:1px solid #334055;border-radius:4px"></canvas></div><div><div class="muted" style="font-size:12px">change since you started watching</div><canvas id="lvChg" width="28" height="28" style="width:150px;height:150px;image-rendering:pixelated;border:1px solid #334055;border-radius:4px"></canvas></div></div>
+         <div class="muted" style="font-size:12px;margin-top:4px">Left: <span class="pos">teal = positive</span> (a lit pixel there pushes this neuron up), <span class="neg">violet = negative</span>. Right: <span class="o">orange = went up</span>, <span class="r">red = went down</span>.</div>`
+      : `<canvas id="lvBars" style="width:100%;height:170px;display:block;margin-top:8px"></canvas><div class="muted" style="font-size:12px;margin-top:4px">One bar per incoming connection (<span class="pos">teal +</span> / <span class="neg">violet −</span>). The white tick is where it was when you started watching; a bar that just moved flashes <span class="o">orange (up)</span> or <span class="r">red (down)</span>.</div>`}
+      <div class="eq" id="lvTxt" style="margin-top:8px"></div></div>
+    <details id="pDet"${detOpen ? ' open' : ''} style="margin-top:8px"><summary style="cursor:pointer;color:#c7d0db">Arithmetic for the current digit</summary><div id="pDetBody"></div></details>
+    <p class="muted" id="pWho" style="margin-top:10px"></p>`;
+    document.getElementById('pDet').addEventListener('toggle', e => detOpen = e.target.open);
+  }
+  const body = document.getElementById('pDetBody');
+  if (!v) { body.innerHTML = '<p class="muted">Send a digit through first (Play or Step).</p>'; document.getElementById('pWho').textContent = ''; }
+  else {
+    body.innerHTML = neuronHTML(v, L, j).replace(/^<h3>[^<]*<\/h3>/, '');
+    const who = v.tl ? `time-lapse — the network as it was after ${v.tlSeen.toLocaleString()} digits` : v.kind === 'batch' ? 'this batch of 32 (averages)' : v.kind === 'test' ? 'your drawing (test only)' : `digit #${v.idxs[0]} (label ${v.label}, guess ${v.guess})`;
+    document.getElementById('pWho').textContent = `Arithmetic shows: ${who}. Step size ${v.step}.`;
+  }
+  drawLive();
+}
+function drawLive() {
+  if (!sel || sel.t !== 'n' || !document.getElementById('pLive')) return;
+  const L = live.L, j = live.j, w = incoming(L, j), start = tl ? withNet(snapshots[0].net, () => incoming(L, j)) : live.start;
+  let moved = 0; for (let i = 0; i < w.length; i++) if (w[i] !== live.prev[i]) { moved = 1; break; }
+  if (moved && !tl) live.updates++;
+  const delta = w.map((x, i) => x - live.prev[i]); live.prev = w;
+  if (L === 1) {
+    let m = 0, md = 0; for (let i = 0; i < 784; i++) { m = Math.max(m, Math.abs(w[i])); md = Math.max(md, Math.abs(w[i] - start[i])); }
+    const now = document.getElementById('lvNow').getContext('2d'), chg = document.getElementById('lvChg').getContext('2d');
+    const a = now.createImageData(28, 28), b = chg.createImageData(28, 28);
+    for (let i = 0; i < 784; i++) {
+      const c = wColor(w[i], m); a.data[i * 4] = c[0]; a.data[i * 4 + 1] = c[1]; a.data[i * 4 + 2] = c[2]; a.data[i * 4 + 3] = 255;
+      const d = w[i] - start[i], t = md ? Math.min(1, Math.abs(d) / md) : 0, cc = d >= 0 ? [255, 165, 60] : [255, 90, 90];
+      b.data[i * 4] = 14 + (cc[0] - 14) * t; b.data[i * 4 + 1] = 18 + (cc[1] - 18) * t; b.data[i * 4 + 2] = 26 + (cc[2] - 26) * t; b.data[i * 4 + 3] = 255;
+    }
+    now.putImageData(a, 0, 0); chg.putImageData(b, 0, 0);
+    let big = 0; for (let i = 1; i < 784; i++) if (Math.abs(w[i] - start[i]) > Math.abs(w[big] - start[big])) big = i;
+    document.getElementById('lvTxt').innerHTML = `bias: ${fmt(live.b0)} → <b>${fmt(biasOf(L, j))}</b><br>biggest weight change so far: pixel (${Math.floor(big / 28)},${big % 28}) ${fmt(start[big])} → <b>${fmt(w[big])}</b><br>${tl ? 'time-lapse: change is measured from the random start' : `digits studied while watching: <b>${(seen - live.startSeen).toLocaleString()}</b>`}`;
+    return;
+  }
+  const cv = document.getElementById('lvBars'), r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1; if (!r.width) return;
+  if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const ctx = cv.getContext('2d'), Wd = r.width, Hd = r.height, mid = (Hd - 18) / 2 + 2;
+  let m = 0; for (let i = 0; i < 16; i++) m = Math.max(m, Math.abs(w[i]), Math.abs(start[i]));
+  live.scale = live.scale ? Math.max(m, live.scale * .995) : m; const S = (mid - 6) / (live.scale || 1);
+  let md = 0; for (const q of delta) md = Math.max(md, Math.abs(q));
+  live.flash = live.flash || new Float32Array(16); for (let i = 0; i < 16; i++) live.flash[i] = Math.max(live.flash[i] * .85, md ? Math.abs(delta[i]) / md : 0);
+  ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, Wd, Hd);
+  ctx.strokeStyle = '#334055'; ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(Wd, mid); ctx.stroke();
+  const bw = Wd / 16;
+  for (let i = 0; i < 16; i++) {
+    const x = i * bw + 3, h = w[i] * S;
+    ctx.fillStyle = w[i] >= 0 ? `rgb(${RGB.teal})` : `rgb(${RGB.violet})`; ctx.fillRect(x, h >= 0 ? mid - h : mid, bw - 6, Math.abs(h));
+    if (live.flash[i] > .05) { ctx.strokeStyle = `rgba(${delta[i] >= 0 ? RGB.orange : RGB.red},${live.flash[i]})`; ctx.lineWidth = 2; ctx.strokeRect(x - 1, Math.min(mid, mid - h) - 1, bw - 4, Math.abs(h) + 2); }
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 1, mid - start[i] * S); ctx.lineTo(x + bw - 5, mid - start[i] * S); ctx.stroke();
+    ctx.fillStyle = '#8b98a9'; ctx.font = '10px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(i + 1, x + (bw - 6) / 2, Hd - 3);
+  }
+  let big = 0; for (let i = 1; i < 16; i++) if (Math.abs(w[i] - start[i]) > Math.abs(w[big] - start[big])) big = i;
+  const src = L === 2 ? 'h1' : 'h2';
+  document.getElementById('lvTxt').innerHTML = `bias: ${fmt(live.b0)} → <b>${fmt(biasOf(L, j))}</b><br>biggest change so far: from ${src} #${big + 1}, ${fmt(start[big])} → <b>${fmt(w[big])}</b><br>${tl ? 'time-lapse: ticks show the random start' : `digits studied while watching: <b>${(seen - live.startSeen).toLocaleString()}</b>`}`;
 }
 function neuronHTML(v, L, j) {
   const name = L === 3 ? `Output neuron “${j}”` : `Hidden layer ${L}, neuron ${j + 1}`;
@@ -1246,6 +1336,7 @@ function drawHeat() {
 tlHeat.addEventListener('click', ev => { if (!tl || !tl.probs) return; const r = tlHeat.getBoundingClientRect(); const c = Math.floor((ev.clientX - r.left - 26) / ((r.width - 30) / tl.probs.length)); if (c >= 0 && c < tl.probs.length) { tl.si = c; tl.playing = false; $('tlPlay').textContent = '▶ Play through training'; tlShow(); } });
 tlSlider.addEventListener('input', () => { if (!tl) return; tl.si = +tlSlider.value; tl.playing = false; $('tlPlay').textContent = '▶ Play through training'; tlShow(); });
 $('tlBtn').onclick = () => tl ? tlExit() : tlOpen();
+$('heatChk').onchange = e => { showHeat = e.target.checked; };
 $('tlExit').onclick = tlExit;
 $('tlVal').onclick = () => tlChoose('val', Math.floor(Math.random() * 10000));
 $('tlTrain').onclick = () => tlChoose('train', Math.floor(Math.random() * 60000));
@@ -1261,12 +1352,13 @@ function tick(now) {
     if (evalJob) stepEval();
     if (tl) {
       tlTick(dt); const S = snapshots[tl.si];
-      withNet(S.net, () => { render(); if (panelDirty) renderPanel(); });
+      withNet(S.net, () => { render(); if (panelDirty) renderPanel(); drawLive(); });
     } else {
       if (anim) advanceAnim(dt);
       else if (playing) { if (isWatch()) startNextDigit(WATCH[speed]); else flowStep(dt); }
       render();
       if (panelDirty && (!playing || isWatch() || now - lastPanel > 300)) renderPanel();
+      drawLive();
     }
     blinkT += dt; drawField(Math.floor(blinkT * 4) % 2 === 0);
     if (statsDirty) updateStats();
