@@ -817,6 +817,11 @@ function drawSelection(ctx) {
     ctx.strokeRect(IMG.x + (sel.i % 28) * 5 - 1, IMG.y + Math.floor(sel.i / 28) * 5 - 1, 7, 7);
     ctx.lineWidth = .8; ctx.strokeStyle = `rgba(${RGB.yellow},.7)`; ctx.beginPath();
     for (let j = 0; j < 16; j++) { ctx.moveTo(px(sel.i), py(sel.i)); ctx.lineTo(X1 - R1, yH(j)); } ctx.stroke();
+    if (view && view.kind !== 'batch' && view.x[sel.i] !== 0) {   // the strongest path, as in the panel
+      const T = traceOf(view, sel.i); ctx.strokeStyle = `rgb(${RGB.yellow})`; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.moveTo(px(sel.i), py(sel.i)); ctx.lineTo(X1 - R1, yH(T.j)); ctx.moveTo(X1 + R1, yH(T.j)); ctx.lineTo(X2 - R1, yH(T.k)); ctx.moveTo(X2 + R1, yH(T.k)); ctx.lineTo(X3 - R3, yO(T.m)); ctx.stroke();
+      for (const [x, y, r] of [[X1, yH(T.j), R1], [X2, yH(T.k), R1], [X3, yO(T.m), R3]]) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke(); }
+    }
   } else if (sel.t === 'bin') { ctx.beginPath(); ctx.roundRect(BIN.x - 2, binTop(sel.k) - 2, BIN.w + 4, BIN.h + 4, 7); ctx.stroke(); }
 }
 const neuronXY = (L, j) => L === 1 ? [X1, yH(j), R1] : L === 2 ? [X2, yH(j), R1] : [X3, yO(j), R3];
@@ -945,18 +950,39 @@ function edgeHTML(v, L, i, j) {
   h += `<div class="eq">change = −step × gradient = −${v.step} × ${fmt(gavg)}<br>&nbsp;&nbsp;= <b class="r">${fmt(dw)}</b><br>weight: ${fmt(w)} → <b>${fmt(w + dw)}</b></div>` + changeLine(v);
   return h;
 }
+// Follow one pixel forward: its strongest path pixel → h1 → h2 → output, then softmax picks the bin.
+function traceOf(v, i) {
+  const w1 = (j) => v.kind === 'test' ? net.W1[j * 784 + i] : wBefore(net.W1, v.gW1, j * 784 + i, v);
+  const w2 = (k, j) => v.kind === 'test' ? net.W2[k * 16 + j] : wBefore(net.W2, v.gW2, k * 16 + j, v);
+  const w3 = (m, k) => v.kind === 'test' ? net.W3[m * 16 + k] : wBefore(net.W3, v.gW3, m * 16 + k, v);
+  let j = 0; for (let q = 1; q < 16; q++) if (Math.abs(w1(q)) > Math.abs(w1(j))) j = q;
+  let k = 0; for (let q = 1; q < 16; q++) if (Math.abs(w2(q, j) * v.a1[j]) > Math.abs(w2(k, j) * v.a1[j])) k = q;
+  return { i, j, k, m: v.guess, w1: w1(j), w2: w2(k, j), w3: w3(v.guess, k) };
+}
+function traceHTML(v, i) {
+  const T = traceOf(v, i), x = v.x[i], bias = (L, n) => { const b = L === 1 ? net.b1 : L === 2 ? net.b2 : net.b3, g = L === 1 ? v.gb1 : L === 2 ? v.gb2 : v.gb3; return v.kind === 'test' ? b[n] : wBefore(b, g, n, v); };
+  let nLit = 0; for (let q = 0; q < 784; q++) if (v.x[q] !== 0) nLit++;
+  const zs = [...v.z3], mx = Math.max(...zs), ex = zs.map(z => Math.exp(z - mx)), se = ex.reduce((a, b) => a + b, 0);
+  return `<h3 style="margin-top:12px">Follow it forward</h3>
+  <div class="muted">Following this pixel's strongest path (yellow on the network). Weights live on the <b>connections</b>; each neuron adds up everything coming in, adds its own bias, then squashes.</div>
+  <div class="eq"><b>1. Into hidden layer 1, neuron ${T.j + 1}</b><br>this pixel's share: ${fmt(x, 2)} × weight ${fmt(T.w1)} = <b>${fmt(x * T.w1)}</b><br>+ ${nLit - 1} other lit pixels' shares + bias ${fmt(bias(1, T.j))}<br>z = ${fmt(v.z1[T.j])} → sigmoid → <b class="b">${fmt(v.a1[T.j])}</b> (between 0 and 1)</div>
+  <div class="eq"><b>2. Into hidden layer 2, neuron ${T.k + 1}</b><br>that value's share: ${fmt(v.a1[T.j])} × weight ${fmt(T.w2)} = <b>${fmt(v.a1[T.j] * T.w2)}</b><br>+ the other 15 neurons' shares + bias ${fmt(bias(2, T.k))}<br>z = ${fmt(v.z2[T.k])} → sigmoid → <b class="b">${fmt(v.a2[T.k])}</b></div>
+  <div class="eq"><b>3. Into output “${T.m}” (the winner)</b><br>that value's share: ${fmt(v.a2[T.k])} × weight ${fmt(T.w3)} = <b>${fmt(v.a2[T.k] * T.w3)}</b><br>+ the other 15 shares + bias ${fmt(bias(3, T.m))}<br>score z = <b>${fmt(v.z3[T.m])}</b> (not squashed yet)</div>
+  <div class="muted"><b>4. Picking the bin:</b> all 10 outputs get a score like this. Softmax turns the scores into chances that add up to 1: each chance = e<sup>score</sup> ÷ (sum of e<sup>score</sup> for all 10). The biggest chance is the guess, and that's the bin it lands in.</div>
+  <table><tr><th>output</th><th>score z</th><th>e^z (scaled)</th><th>chance</th></tr>${zs.map((z, m) => `<tr${m === v.guess ? ' style="background:#1f2a3a"' : ''}><td>${m}${m === v.guess ? ' ← guess' : ''}</td><td class="num">${fmt(z, 2)}</td><td class="num">${fmt(ex[m], 3)}</td><td class="num b">${(100 * ex[m] / se).toFixed(1)}%</td></tr>`).join('')}</table>`;
+}
 function pixelHTML(v, i) {
   const r = Math.floor(i / 28), c = i % 28, x = v.x[i];
   let h = `<h3>Pixel (row ${r}, column ${c})</h3><div class="muted">Input #${i} of 784</div>
   <div class="eq">${isB(v) ? 'average brightness over the 32' : 'brightness'} = ${Math.round(x * 255)} / 255 = <b class="b">${fmt(x, 3)}</b></div>`;
-  if (v.kind === 'test') return h;
+  if (v.kind === 'test') return x === 0 ? h + '<div class="muted">This pixel is dark (0), so it adds nothing going forward. Click a lit pixel to follow it.</div>' : h + traceHTML(v, i);
   if (!isB(v) && x === 0) return h + `<div class="muted">This pixel is dark (0). Every connection out of it gets change = −step × δ × 0 = 0, so on this digit it doesn't change at all. Only lit pixels get blamed.</div>`;
   h += `<div class="muted">Its 16 connections into hidden layer 1:</div><table><tr><th>to</th><th>weight</th>${isB(v) ? '' : '<th>δ</th>'}<th>change</th><th>new</th></tr>`;
   for (let j = 0; j < 16; j++) {
     const k = j * 784 + i, w = wBefore(net.W1, v.gW1, k, v), dw = -v.scale * v.gW1[k];
     h += `<tr><td>h1 #${j + 1}</td><td class="num ${sgn(w)}">${fmt(w)}</td>${isB(v) ? '' : `<td class="num">${fmt(v.d1[j])}</td>`}<td class="num r">${fmt(dw)}</td><td class="num">${fmt(w + dw)}</td></tr>`;
   }
-  return h + `</table><div class="muted">${isB(v) ? 'change = −step × average over the 32 of (δ × brightness)' : 'change = −step × δ × brightness'}</div>` + changeLine(v);
+  return h + `</table><div class="muted">${isB(v) ? 'Switch to one at a time to follow a single pixel through the network.' : ''}</div>` + (isB(v) ? '' : traceHTML(v, i)) + `<div class="muted">${isB(v) ? 'change = −step × average over the 32 of (δ × brightness)' : 'change = −step × δ × brightness'}</div>` + changeLine(v);
 }
 function renderBin() {
   const k = sel.k, b = bins[k];
