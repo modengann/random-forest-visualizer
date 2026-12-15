@@ -518,23 +518,41 @@ function phaseInfo() {
 }
 
 // ======================= digit pictures =======================
-const thumbCache = new Map();
-function digitCanvas(idx, tint) {     // tint: 0 plain, 1 green, 2 red
-  const key = idx * 3 + tint; let cv = thumbCache.get(key);
-  if (cv) return cv;
-  cv = document.createElement('canvas'); cv.width = cv.height = 28;
-  const ctx = cv.getContext('2d'), im = ctx.createImageData(28, 28), off = idx * 784;
-  for (let i = 0; i < 784; i++) {
-    const v = TX[off + i], o = i * 4;
-    if (tint === 1) { im.data[o] = v * .45 + 8; im.data[o + 1] = v * .95 + 14; im.data[o + 2] = v * .5 + 10; }
-    else if (tint === 2) { im.data[o] = v + 18 > 255 ? 255 : v + 18; im.data[o + 1] = v * .38 + 6; im.data[o + 2] = v * .38 + 6; }
-    else { im.data[o] = im.data[o + 1] = im.data[o + 2] = v; }
-    im.data[o + 3] = 255;
+// All digit pictures share one sheet of 1,024 slots, reused oldest-first. The page used to make a new
+// small canvas for every digit (thousands a second at top speed), which can stall Chrome's graphics
+// process and black out the screen. One sheet means no new canvases while training.
+const ATL = 32, atlas = document.createElement('canvas'); atlas.width = atlas.height = ATL * 28;
+const actx = atlas.getContext('2d'), aimg = actx.createImageData(28, 28);
+const slotOf = new Map(), slotKey = new Int32Array(ATL * ATL).fill(-1); let nextSlot = 0;
+function paintDigit(d, stride, x0, y0, idx, tint) {   // writes one 28×28 tinted digit into RGBA pixel data
+  const off = idx * 784;
+  for (let r = 0; r < 28; r++) for (let c = 0; c < 28; c++) {
+    const v = TX[off + r * 28 + c], o = ((y0 + r) * stride + x0 + c) * 4;
+    if (tint === 1) { d[o] = v * .45 + 8; d[o + 1] = v * .95 + 14; d[o + 2] = v * .5 + 10; }
+    else if (tint === 2) { d[o] = v + 18 > 255 ? 255 : v + 18; d[o + 1] = v * .38 + 6; d[o + 2] = v * .38 + 6; }
+    else { d[o] = d[o + 1] = d[o + 2] = v; }
+    d[o + 3] = 255;
   }
-  ctx.putImageData(im, 0, 0); thumbCache.set(key, cv);
-  if (thumbCache.size > 900) thumbCache.delete(thumbCache.keys().next().value);
-  return cv;
 }
+function digitCanvas(idx, tint) {     // tint: 0 plain, 1 green, 2 red; returns a slot on the shared sheet
+  const key = idx * 3 + tint; let s = slotOf.get(key);
+  if (s === undefined) {
+    s = nextSlot; nextSlot = (nextSlot + 1) % (ATL * ATL);
+    if (slotKey[s] >= 0) slotOf.delete(slotKey[s]);
+    slotKey[s] = key; slotOf.set(key, s);
+    paintDigit(aimg.data, 28, 0, 0, idx, tint);
+    actx.putImageData(aimg, (s % ATL) * 28, Math.floor(s / ATL) * 28);
+  }
+  return { sx: (s % ATL) * 28, sy: Math.floor(s / ATL) * 28 };
+}
+// draws either a sheet slot (from digitCanvas) or an ordinary canvas (a drawn digit)
+function blit(ctx, src, x, y, w, h) {
+  if (src instanceof HTMLCanvasElement) ctx.drawImage(src, x, y, w, h);
+  else ctx.drawImage(atlas, src.sx, src.sy, 28, 28, x, y, w, h);
+}
+// If Chrome drops the page's canvases (graphics reset), rebuild everything on the next frame.
+function canvasesRestored() { slotOf.clear(); slotKey.fill(-1); nextSlot = 0; if (typeof bins !== 'undefined') for (const b of bins) b.dirty = true; fieldDirtyAll = true; panelDirty = true; }
+atlas.addEventListener('contextrestored', canvasesRestored);
 function floatCanvas(x) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 28;
   const ctx = cv.getContext('2d'), im = ctx.createImageData(28, 28);
@@ -542,10 +560,11 @@ function floatCanvas(x) {
   ctx.putImageData(im, 0, 0); return cv;
 }
 function binCanvas(b) {
-  if (!b.cv) { b.cv = document.createElement('canvas'); b.cv.width = BIN.cols * 30; b.cv.height = 2 * 36; }
+  if (!b.cv) { b.cv = document.createElement('canvas'); b.cv.width = BIN.cols * 30; b.cv.height = 2 * 36; b.cv.addEventListener('contextrestored', canvasesRestored); b.img = b.cv.getContext('2d').createImageData(b.cv.width, b.cv.height); }
   if (!b.dirty) return b.cv;
-  const ctx = b.cv.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, b.cv.width, b.cv.height);
-  b.ring.forEach((e, s) => ctx.drawImage(digitCanvas(e.idx, e.right ? 1 : 2), (s % BIN.cols) * 30, Math.floor(s / BIN.cols) * 36, 28, 28));
+  const d = b.img.data; d.fill(0);   // built as plain pixels, then copied in once: no per-digit canvases
+  b.ring.forEach((e, s) => paintDigit(d, b.cv.width, (s % BIN.cols) * 30, Math.floor(s / BIN.cols) * 36, e.idx, e.right ? 1 : 2));
+  b.cv.getContext('2d').putImageData(b.img, 0, 0);
   b.dirty = false; return b.cv;
 }
 
@@ -756,7 +775,7 @@ function drawQueue(ctx, P) {
   for (let i = 0; i < QUEUE.n; i++) {
     const idx = peek(i); if (idx < 0) break;
     const x = QUEUE.x + i * (QUEUE.s + QUEUE.gap) + shift * (QUEUE.s + QUEUE.gap) * (mode === 'batch' ? 0 : 1);
-    ctx.globalAlpha = 1 - i * .12; ctx.drawImage(digitCanvas(idx, 0), x, QUEUE.y, QUEUE.s, QUEUE.s); ctx.globalAlpha = 1;
+    ctx.globalAlpha = 1 - i * .12; blit(ctx, digitCanvas(idx, 0), x, QUEUE.y, QUEUE.s, QUEUE.s); ctx.globalAlpha = 1;
     ctx.strokeStyle = '#334055'; ctx.lineWidth = 1; ctx.strokeRect(x - .5, QUEUE.y - .5, QUEUE.s + 1, QUEUE.s + 1);
   }
   if (mode === 'batch') { ctx.fillStyle = '#8b98a9'; ctx.font = '12px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillText('… taken 32 at a time', QUEUE.x, QUEUE.y + QUEUE.s + 18); }
@@ -768,14 +787,14 @@ function drawInput(ctx, P) {
   const t = P && P.at('enter') ? ease(P.p) : 1;
   if (v.kind === 'batch') {
     ctx.globalAlpha = t;
-    v.idxs.forEach((idx, k) => ctx.drawImage(digitCanvas(idx, 0), IMG.x + 2 + (k % 8) * 17, IMG.y + 36 + Math.floor(k / 8) * 17, 17, 17));
+    v.idxs.forEach((idx, k) => blit(ctx, digitCanvas(idx, 0), IMG.x + 2 + (k % 8) * 17, IMG.y + 36 + Math.floor(k / 8) * 17, 17, 17));
     ctx.globalAlpha = 1; return;
   }
   const cv = v.kind === 'test' ? (v.cv || (v.cv = floatCanvas(v.x))) : digitCanvas(v.idxs[0], 0);
   if (v.kind === 'single') {
     const x = lerp(QUEUE.x, IMG.x, t), y = lerp(QUEUE.y, IMG.y, t), s = lerp(QUEUE.s, 140, t);
-    ctx.drawImage(cv, x, y, s, s);
-  } else { ctx.globalAlpha = t; ctx.drawImage(cv, IMG.x, IMG.y, 140, 140); ctx.globalAlpha = 1; }
+    blit(ctx, cv, x, y, s, s);
+  } else { ctx.globalAlpha = t; blit(ctx, cv, IMG.x, IMG.y, 140, 140); ctx.globalAlpha = 1; }
 }
 function drawTag(ctx, P) {
   const v = view; if (!v) return;
@@ -840,7 +859,7 @@ function drawFlying(ctx, P) {
       const e = ease(q), [sx, sy] = slotXY(k, 0);
       const x = lerp(X3 - 14, sx, e), y = lerp(yO(k) - 14, sy, e) - Math.sin(e * Math.PI) * 30, s = lerp(v.n > 1 ? 18 : 28, 14, e);
       const cv = v.kind === 'test' ? (v.cv || (v.cv = floatCanvas(v.x))) : digitCanvas(v.idxs[t], 0);
-      ctx.drawImage(cv, x, y, s, s); ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, s, s);
+      blit(ctx, cv, x, y, s, s); ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, s, s);
     });
   }
   if (v.kind === 'test' && P.at('hold')) {
@@ -855,7 +874,7 @@ function drawFlying(ctx, P) {
       if (v.guesses[t] === v.labels[t]) return; const s = anim.slots[t]; const k = v.guesses[t];
       const [sx, sy] = s < BIN.slots ? slotXY(k, s) : [BIN.x + 100, binTop(k) + 15];
       const x = lerp(sx, X3 + R3, e), y = lerp(sy, yO(k) - 7, e) - Math.sin(e * Math.PI) * 18;
-      ctx.globalAlpha = 1 - e * .5; ctx.drawImage(digitCanvas(idx, 2), x, y, 14, 14); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 1 - e * .5; blit(ctx, digitCanvas(idx, 2), x, y, 14, 14); ctx.globalAlpha = 1;
       ctx.fillStyle = `rgba(${RGB.red},${.5 + .5 * e})`; ctx.beginPath(); ctx.arc(x + 7, y + 7, 3 + 4 * e, 0, 7); ctx.fill();
     });
   }
@@ -1120,7 +1139,7 @@ function renderField() {
   const txt = ['not studied yet', 'right last pass', 'wrong last pass', 'right this pass', 'wrong this pass'][st];
   panel.innerHTML = `<h3>Training digit #${i}</h3><canvas id="fcv" width="28" height="28" style="width:140px;height:140px;image-rendering:pixelated;border:1px solid #334055;border-radius:4px"></canvas>
   <div class="eq">label: <b>${TY[i]}</b><br>last guess: <b class="${st === 1 || st === 3 ? 'g' : st ? 'r' : ''}">${lastGuess[i] < 0 ? '–' : lastGuess[i]}</b><br>${txt}</div>`;
-  document.getElementById('fcv').getContext('2d').drawImage(digitCanvas(i, 0), 0, 0);
+  blit(document.getElementById('fcv').getContext('2d'), digitCanvas(i, 0), 0, 0, 28, 28);
 }
 
 // ======================= field of 60,000 =======================
@@ -1131,6 +1150,7 @@ let FR = 11, byLabelF = null;
 let FW = 0, FH = 0, cellOf = null, idxAt = null, fimg = null, fcell = 1, fx0 = 0, fdpr = 1;
 const bandInfo = [], passN = new Int32Array(10), passR = new Int32Array(10);
 const field = document.getElementById('field'), fctx = field.getContext('2d');
+for (const c of [field, stage]) c.addEventListener('contextrestored', canvasesRestored);
 const foff = document.createElement('canvas'), foctx = foff.getContext('2d');
 const FCOL = [[42, 49, 61], [30, 90, 44], [110, 42, 42], [63, 185, 80], [255, 90, 90]];
 function buildField() {
