@@ -130,6 +130,9 @@ table.wt th{font:700 .75rem var(--body);color:var(--muted)}
       <div class="row">
         <label for="lr" class="small">Learning rate</label>
         <select id="lr"><option>0.05</option><option>0.1</option><option selected>0.2</option><option>0.5</option><option>1</option><option>3</option></select>
+        <label for="seed" class="small">Seed</label>
+        <input id="seed" type="number" min="1" max="9999" step="1" value="1" title="Same seed = same starting network and same digits for everyone" style="width:5.5em;font:inherit;font-weight:700;padding:6px 8px;border:1.5px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)">
+        <button class="b" id="rseed" title="Pick a new random seed">🎲 Random</button>
         <button class="b" id="reset">Start over</button>
       </div>
     </div>
@@ -226,10 +229,10 @@ const clone = n => JSON.parse(JSON.stringify(n));
 function testAcc() { let r = 0; for (const i of TEST) if (argmax(forward(net, X(i)).p) === LAB[i]) r++; return r / TEST.length; }
 
 /* ---------------- state ---------------- */
-let seed = 1, lr = .2, seen = 0, pos = 0, phase, cur, fw, gr, last = null, testing = false, selN = 0, insRef = null, crumbs = [], acc;
+let seed = 1, testPos = 0, lr = .2, seen = 0, pos = 0, phase, cur, fw, gr, last = null, testing = false, selN = 0, insRef = null, crumbs = [], acc;
 // last = { old: previous net, g: gradients used, lr, label, digitIdx }
 function load(idx, isTest) { cur = { idx, x: X(idx), y: LAB[idx], raw: RAW[idx] }; testing = !!isTest; fw = forward(net, cur.x); gr = null; phase = "forward"; }
-function reset() { net = makeNet(seed); seen = 0; pos = 0; last = null; acc = testAcc(); load(TRAIN[0]); selN = 0; insRef = null; crumbs = []; render(); }
+function reset() { net = makeNet(seed); seen = 0; pos = 0; testPos = 0; last = null; acc = testAcc(); load(TRAIN[0]); selN = 0; insRef = null; crumbs = []; render(); }
 
 /* ---------------- value lookup for refs ---------------- */
 // ref forms: x:k  w1:h:k  b1:h  pr:h:k  s1:h  z1:h  a1:h  w2:k:h  b2:k  t2:k:h  z2:k  e:k  p:k  loss  d2:k  bk:h  d1:h  g1:h:k  g2:k:h
@@ -434,9 +437,13 @@ $("next").onclick = next;
 $("t1").onclick = () => { if (phase === "update") { pos = (pos + 1) % TRAIN.length; load(TRAIN[pos]); } if (testing) load(TRAIN[pos]); if (phase === "forward") next(); if (phase === "check") next(); if (phase === "backward") next(); };
 $("t100").onclick = () => trainMany(100);
 $("tpass").onclick = () => trainMany(1400);
-$("test").onclick = () => { load(TEST[Math.floor(Math.random() * TEST.length)], true); render(); };
+$("test").onclick = () => { load(TEST[(seed + 37 * testPos++) % TEST.length], true); render(); };
 $("lr").onchange = e => { lr = +e.target.value; render(); };
-$("reset").onclick = () => { seed++; reset(); };
+const readSeed = () => { const v = Math.round(+$("seed").value); seed = v >= 1 && v <= 9999 ? v : 1; $("seed").value = seed; };
+$("seed").onchange = () => { readSeed(); reset(); };
+$("rseed").onclick = () => { $("seed").value = 1 + Math.floor(Math.random() * 9999); readSeed(); reset(); };
+$("reset").onclick = () => { readSeed(); reset(); };
+try { const q = +new URLSearchParams(location.search).get("seed"); if (q >= 1 && q <= 9999) { $("seed").value = Math.round(q); readSeed(); } } catch (e) {}
 addEventListener("resize", () => drawWires());
 window.__every = { forward, backward, update, makeNet, X, LAB, TRAIN, TEST, get net() { return net; }, set net(n) { net = n; }, explain: r => explain(r), val, next, trainMany, get phase() { return phase; }, get acc() { return acc; }, get cur() { return cur; }, get gr() { return gr; }, get fw() { return fw; } };
 reset();
