@@ -64,6 +64,7 @@ select{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid 
 .num{font:500 .8rem var(--mono);font-variant-numeric:tabular-nums;border:0;background:transparent;color:inherit;padding:1px 3px;border-radius:4px;cursor:pointer}
 .num:hover{background:var(--hl);color:var(--ink)}
 .num.sel{outline:2px solid var(--fwd);background:var(--hl);color:var(--ink)}
+.num.pair{outline:2px dashed var(--fwd);outline-offset:-2px;background:var(--hl);color:var(--ink)}
 .num.zero{color:var(--muted);opacity:.55}
 .num.flash{animation:flash 1.2s ease-out}
 @keyframes flash{0%{background:var(--hl)}100%{background:transparent}}
@@ -168,6 +169,7 @@ table.wt th{font:700 .75rem var(--body);color:var(--muted)}
         <h2 id="cu-title"></h2>
         <div class="closeup" id="closeup"></div>
         <div class="formula" id="cu-formula"></div>
+        <div class="formula small" id="cu-pick">Click a pixel, a weight or a vote to see its multiplication here.</div>
       </section>
 
       <section class="panel">
@@ -403,13 +405,26 @@ function explain(ref) {
 function needs(ref) { const t = ref.split(":")[0]; if (["d2", "bk", "d1", "g1", "g2"].includes(t) && !gr) return "This number appears at the Blame step."; return null; }
 function renderInsp() {
   const el = $("insp");
-  document.querySelectorAll(".num.sel").forEach(e => e.classList.remove("sel"));
+  document.querySelectorAll(".num.sel, .num.pair").forEach(e => e.classList.remove("sel", "pair"));
   if (!insRef) { el.innerHTML = GUIDE; return; }
   const miss = needs(insRef), ex = miss ? { title: "Not yet", html: `<p>${miss}</p>` } : explain(insRef);
   if (!ex) { el.innerHTML = GUIDE; return; }
   const cr = crumbs.length ? `<div class="crumbs"><button data-back="1">← back</button> · ${crumbs.length} step${crumbs.length > 1 ? "s" : ""} deep</div>` : "";
   el.innerHTML = cr + `<h3>${ex.title}</h3>` + ex.html;
   document.querySelectorAll(`.num[data-ref="${insRef}"]`).forEach(e => e.classList.add("sel"));
+  // one pixel's family: its pixel, weight, vote and slope light up together in the close-up
+  const pk = insRef.split(":"); let pix = null, hh = selN;
+  if (pk[0] === "x") pix = +pk[1]; else if (["w1", "pr", "g1"].includes(pk[0])) { hh = +pk[1]; pix = +pk[2]; }
+  const pick = $("cu-pick");
+  if (pick) {
+    if (pix === null) pick.innerHTML = "Click a pixel, a weight or a vote to see its multiplication here.";
+    else { const x = cur.x[pix], w = valOld(`w1:${hh}:${pix}`), v = valOld(`pr:${hh}:${pix}`), showG = gr && (phase === "backward" || phase === "update");
+      pick.innerHTML = `Pixel ${rc(pix)} → neuron ${hh + 1}: pixel ${x === 0 ? "0" : f2(x)} × weight ${f2(w)} = vote ${v === 0 ? "0" : f3(v)}`
+        + (showG ? ` &nbsp;·&nbsp; slope = neuron blame ${f3(gr.d1[hh])} × pixel ${x === 0 ? "0" : f2(x)} = ${gr.g1[hh][pix] === 0 ? "0" : f4(gr.g1[hh][pix])}` : "")
+        + (phase === "update" && last ? ` &nbsp;·&nbsp; new weight = ${f4(w)} − ${last.lr} × ${gr.g1[hh][pix] === 0 ? "0" : f4(gr.g1[hh][pix])} = ${f4(net.W1[hh][pix])}` : "")
+        + (x === 0 ? " &nbsp;(a blank pixel: no vote, no blame)" : ""); }
+  }
+  if (pix !== null) [`x:${pix}`, `w1:${hh}:${pix}`, `pr:${hh}:${pix}`, `g1:${hh}:${pix}`].forEach(r => document.querySelectorAll(`.num[data-ref="${r}"]`).forEach(e => { if (!e.classList.contains("sel")) e.classList.add("pair"); }));
 }
 document.addEventListener("click", e => {
   const back = e.target.closest("[data-back]"); if (back) { insRef = crumbs.pop() || null; renderInsp(); return; }
