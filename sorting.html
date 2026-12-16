@@ -56,6 +56,15 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
 .bars .bar{height:12px;background:#1d2531;border-radius:3px;overflow:hidden}
 .bars .bar span{display:block;height:100%;background:var(--blue)}
 .foot{color:var(--muted);font-size:13px;margin-top:16px}
+.heatPanel{margin-top:14px;padding:0}
+.heatPanel>summary{cursor:pointer;padding:12px 14px;list-style:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.heatPanel>summary::-webkit-details-marker{display:none}
+.heatPanel>summary::before{content:'\25B8';color:var(--muted);transition:transform .15s}
+.heatPanel[open]>summary::before{transform:rotate(90deg)}
+.heatBody{padding:0 14px 14px}
+.heatGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:820px}
+.heatCell{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
+.heatCell canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;border:1px solid #4b5d78;border-radius:4px;background:#0e121a}
 @media (max-width:1100px){.lower{grid-template-columns:1fr}}
 </style>
 </head>
@@ -142,6 +151,15 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
   <div class="main">
     <div class="stageWrap"><canvas id="stage"></canvas><div id="loading">Loading 60,000 handwritten digits…</div></div>
   </div>
+
+  <details class="card heatPanel" id="heatPanel">
+    <summary><b>Weight pictures: hidden layer 1</b><span class="muted" style="color:var(--muted);font-size:13px">all 16 neurons, updating as the network trains (click to show or hide)</span></summary>
+    <div class="heatBody">
+      <p class="muted" style="color:var(--muted);font-size:13px;margin:0 0 10px">Each picture is one neuron's 784 incoming weights, laid out on the same 28&times;28 grid as a digit. <span style="color:var(--teal)">Teal</span>: ink here pushes the neuron toward 1 (on). <span style="color:var(--violet)">Violet</span>: ink here pushes it toward 0 (off). Dark: barely matters. Each picture is scaled to its own strongest weight. Neurons are numbered from the top of hidden layer 1.</p>
+      <div class="heatGrid" id="heatGrid"></div>
+      <div id="heatNote" style="color:var(--muted);font-size:13px;margin-top:8px"></div>
+    </div>
+  </details>
 
   <aside id="panel"><div class="phead" id="phead"><b>Numbers</b><span class="muted" style="font-size:12px">drag to move</span><button id="pclose" title="Close (Esc)">✕</button></div><div id="pbody"></div></aside>
   <div class="card drawSec">
@@ -1389,10 +1407,37 @@ function tick(now) {
       drawLive();
     }
     blinkT += dt; drawField(Math.floor(blinkT * 4) % 2 === 0);
+    drawHeatPanel(false);
     if (statsDirty) updateStats();
   }
   requestAnimationFrame(tick);
 }
+// ---------- weight-picture panel: hidden layer 1 as a 4x4 grid ----------
+const heatPanel = document.getElementById('heatPanel'), heatGrid = document.getElementById('heatGrid'), heatNote = document.getElementById('heatNote');
+const hpCtx = [];
+for (let j = 0; j < 16; j++) {
+  const cell = document.createElement('div'); cell.className = 'heatCell';
+  const cv = document.createElement('canvas'); cv.width = 28; cv.height = 28;
+  const lab = document.createElement('div'); lab.textContent = 'Neuron ' + (j + 1);
+  cell.append(cv, lab); heatGrid.append(cell);
+  const c = cv.getContext('2d'); hpCtx.push({ c, img: c.createImageData(28, 28) });
+}
+let hpLast = 0, hpKey = '';
+function drawHeatPanel(force) {
+  if (!heatPanel.open || !net) return;
+  const t = performance.now(), N = tl ? snapshots[tl.si].net : net, studied = tl ? snapshots[tl.si].seen : seen;
+  const key = (tl ? 'tl' + tl.si : 'live') + ':' + studied + ':' + (N.seed ?? '');
+  if (!force && (key === hpKey || t - hpLast < 150)) return;
+  hpLast = t; hpKey = key;
+  for (let j = 0; j < 16; j++) {
+    let m = 0; for (let i = 0; i < 784; i++) m = Math.max(m, Math.abs(N.W1[j * 784 + i]));
+    const { c, img } = hpCtx[j];
+    for (let i = 0; i < 784; i++) { const col = wColor(N.W1[j * 784 + i], m), o = i * 4; img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255; }
+    c.putImageData(img, 0, 0);
+  }
+  heatNote.textContent = (tl ? 'Time-lapse: weights ' : 'Weights ') + 'after ' + studied.toLocaleString('en-US') + ' digits studied.';
+}
+heatPanel.addEventListener('toggle', () => drawHeatPanel(true));
 function init() { buildField(); resetAll(); updateButtons(); renderPanel(); }
 updateButtons(); renderPanel(); requestAnimationFrame(tick); loadData();
 </script>
