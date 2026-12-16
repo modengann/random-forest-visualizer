@@ -34,6 +34,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15p
 h1{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:clamp(2rem,4.5vw,3rem);line-height:.95;margin:0}
 h2{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:1.2rem;margin:0}
 .lede{margin:6px 0 0;color:var(--muted);max-width:90ch}
+.controls{position:sticky;top:0;z-index:40;box-shadow:0 6px 16px rgba(0,0,0,.14)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -64,6 +65,7 @@ select{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid 
 .num{font:500 .8rem var(--mono);font-variant-numeric:tabular-nums;border:0;background:transparent;color:inherit;padding:1px 3px;border-radius:4px;cursor:pointer}
 .num:hover{background:var(--hl);color:var(--ink)}
 .num.sel{outline:2px solid var(--fwd);background:var(--hl);color:var(--ink)}
+.num.pair{outline:2px dashed var(--fwd);outline-offset:-2px;background:var(--hl);color:var(--ink)}
 .num.zero{color:var(--muted);opacity:.55}
 .num.flash{animation:flash 1.2s ease-out}
 @keyframes flash{0%{background:var(--hl)}100%{background:transparent}}
@@ -109,13 +111,14 @@ table.wt th{font:700 .75rem var(--body);color:var(--muted)}
 </style>
 </head>
 <body>
+<a href="index.html" class="home-link" style="display:inline-block;margin:10px 16px 0;font:600 14px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:inherit;opacity:.75;text-decoration:none">&larr; All visualizers</a>
 <div class="wrap">
   <header>
     <h1>Every Number</h1>
     <p class="lede">A small network that reads 8×8 handwritten digits: 64 pixels in, 6 neurons, 10 answers. Small enough that every number fits on the screen. Step through one digit and click any number to see exactly where it came from.</p>
   </header>
 
-  <section class="panel">
+  <section class="panel controls">
     <div class="bar">
       <div class="row">
         <div class="steps" aria-label="The four steps of training on one digit">
@@ -130,6 +133,9 @@ table.wt th{font:700 .75rem var(--body);color:var(--muted)}
       <div class="row">
         <label for="lr" class="small">Learning rate</label>
         <select id="lr"><option>0.05</option><option>0.1</option><option selected>0.2</option><option>0.5</option><option>1</option><option>3</option></select>
+        <label for="seed" class="small">Seed</label>
+        <input id="seed" type="number" min="1" max="9999" step="1" value="1" title="Same seed = same starting network and same digits for everyone" style="width:5.5em;font:inherit;font-weight:700;padding:6px 8px;border:1.5px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)">
+        <button class="b" id="rseed" title="Pick a new random seed">🎲 Random</button>
         <button class="b" id="reset">Start over</button>
       </div>
     </div>
@@ -165,6 +171,7 @@ table.wt th{font:700 .75rem var(--body);color:var(--muted)}
         <h2 id="cu-title"></h2>
         <div class="closeup" id="closeup"></div>
         <div class="formula" id="cu-formula"></div>
+        <div class="formula small" id="cu-pick">Click a pixel, a weight or a vote to see its multiplication here.</div>
       </section>
 
       <section class="panel">
@@ -226,10 +233,10 @@ const clone = n => JSON.parse(JSON.stringify(n));
 function testAcc() { let r = 0; for (const i of TEST) if (argmax(forward(net, X(i)).p) === LAB[i]) r++; return r / TEST.length; }
 
 /* ---------------- state ---------------- */
-let seed = 1, lr = .2, seen = 0, pos = 0, phase, cur, fw, gr, last = null, testing = false, selN = 0, insRef = null, crumbs = [], acc;
+let seed = 1, testPos = 0, lr = .2, seen = 0, pos = 0, phase, cur, fw, gr, last = null, testing = false, selN = 0, insRef = null, crumbs = [], acc;
 // last = { old: previous net, g: gradients used, lr, label, digitIdx }
 function load(idx, isTest) { cur = { idx, x: X(idx), y: LAB[idx], raw: RAW[idx] }; testing = !!isTest; fw = forward(net, cur.x); gr = null; phase = "forward"; }
-function reset() { net = makeNet(seed); seen = 0; pos = 0; last = null; acc = testAcc(); load(TRAIN[0]); selN = 0; insRef = null; crumbs = []; render(); }
+function reset() { net = makeNet(seed); seen = 0; pos = 0; testPos = 0; last = null; acc = testAcc(); load(TRAIN[0]); selN = 0; insRef = null; crumbs = []; render(); }
 
 /* ---------------- value lookup for refs ---------------- */
 // ref forms: x:k  w1:h:k  b1:h  pr:h:k  s1:h  z1:h  a1:h  w2:k:h  b2:k  t2:k:h  z2:k  e:k  p:k  loss  d2:k  bk:h  d1:h  g1:h:k  g2:k:h
@@ -400,13 +407,26 @@ function explain(ref) {
 function needs(ref) { const t = ref.split(":")[0]; if (["d2", "bk", "d1", "g1", "g2"].includes(t) && !gr) return "This number appears at the Blame step."; return null; }
 function renderInsp() {
   const el = $("insp");
-  document.querySelectorAll(".num.sel").forEach(e => e.classList.remove("sel"));
+  document.querySelectorAll(".num.sel, .num.pair").forEach(e => e.classList.remove("sel", "pair"));
   if (!insRef) { el.innerHTML = GUIDE; return; }
   const miss = needs(insRef), ex = miss ? { title: "Not yet", html: `<p>${miss}</p>` } : explain(insRef);
   if (!ex) { el.innerHTML = GUIDE; return; }
   const cr = crumbs.length ? `<div class="crumbs"><button data-back="1">← back</button> · ${crumbs.length} step${crumbs.length > 1 ? "s" : ""} deep</div>` : "";
   el.innerHTML = cr + `<h3>${ex.title}</h3>` + ex.html;
   document.querySelectorAll(`.num[data-ref="${insRef}"]`).forEach(e => e.classList.add("sel"));
+  // one pixel's family: its pixel, weight, vote and slope light up together in the close-up
+  const pk = insRef.split(":"); let pix = null, hh = selN;
+  if (pk[0] === "x") pix = +pk[1]; else if (["w1", "pr", "g1"].includes(pk[0])) { hh = +pk[1]; pix = +pk[2]; }
+  const pick = $("cu-pick");
+  if (pick) {
+    if (pix === null) pick.innerHTML = "Click a pixel, a weight or a vote to see its multiplication here.";
+    else { const x = cur.x[pix], w = valOld(`w1:${hh}:${pix}`), v = valOld(`pr:${hh}:${pix}`), showG = gr && (phase === "backward" || phase === "update");
+      pick.innerHTML = `Pixel ${rc(pix)} → neuron ${hh + 1}: pixel ${x === 0 ? "0" : f2(x)} × weight ${f2(w)} = vote ${v === 0 ? "0" : f3(v)}`
+        + (showG ? ` &nbsp;·&nbsp; slope = neuron blame ${f3(gr.d1[hh])} × pixel ${x === 0 ? "0" : f2(x)} = ${gr.g1[hh][pix] === 0 ? "0" : f4(gr.g1[hh][pix])}` : "")
+        + (phase === "update" && last ? ` &nbsp;·&nbsp; new weight = ${f4(w)} − ${last.lr} × ${gr.g1[hh][pix] === 0 ? "0" : f4(gr.g1[hh][pix])} = ${f4(net.W1[hh][pix])}` : "")
+        + (x === 0 ? " &nbsp;(a blank pixel: no vote, no blame)" : ""); }
+  }
+  if (pix !== null) [`x:${pix}`, `w1:${hh}:${pix}`, `pr:${hh}:${pix}`, `g1:${hh}:${pix}`].forEach(r => document.querySelectorAll(`.num[data-ref="${r}"]`).forEach(e => { if (!e.classList.contains("sel")) e.classList.add("pair"); }));
 }
 document.addEventListener("click", e => {
   const back = e.target.closest("[data-back]"); if (back) { insRef = crumbs.pop() || null; renderInsp(); return; }
@@ -434,9 +454,13 @@ $("next").onclick = next;
 $("t1").onclick = () => { if (phase === "update") { pos = (pos + 1) % TRAIN.length; load(TRAIN[pos]); } if (testing) load(TRAIN[pos]); if (phase === "forward") next(); if (phase === "check") next(); if (phase === "backward") next(); };
 $("t100").onclick = () => trainMany(100);
 $("tpass").onclick = () => trainMany(1400);
-$("test").onclick = () => { load(TEST[Math.floor(Math.random() * TEST.length)], true); render(); };
+$("test").onclick = () => { load(TEST[(seed + 37 * testPos++) % TEST.length], true); render(); };
 $("lr").onchange = e => { lr = +e.target.value; render(); };
-$("reset").onclick = () => { seed++; reset(); };
+const readSeed = () => { const v = Math.round(+$("seed").value); seed = v >= 1 && v <= 9999 ? v : 1; $("seed").value = seed; };
+$("seed").onchange = () => { readSeed(); reset(); };
+$("rseed").onclick = () => { $("seed").value = 1 + Math.floor(Math.random() * 9999); readSeed(); reset(); };
+$("reset").onclick = () => { readSeed(); reset(); };
+try { const q = +new URLSearchParams(location.search).get("seed"); if (q >= 1 && q <= 9999) { $("seed").value = Math.round(q); readSeed(); } } catch (e) {}
 addEventListener("resize", () => drawWires());
 window.__every = { forward, backward, update, makeNet, X, LAB, TRAIN, TEST, get net() { return net; }, set net(n) { net = n; }, explain: r => explain(r), val, next, trainMany, get phase() { return phase; }, get acc() { return acc; }, get cur() { return cur; }, get gr() { return gr; }, get fw() { return fw; } };
 reset();
