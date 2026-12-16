@@ -13,7 +13,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-a
 h1{font-size:24px;margin:0 0 2px}
 h2{font-size:18px;margin:0 0 6px}
 .sub{color:var(--muted);margin:0 0 14px}
-.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;position:sticky;top:0;z-index:50;box-shadow:0 6px 16px rgba(0,0,0,.45)}
 button,select{font:inherit;color:var(--text);background:#1d2531;border:1px solid #334055;border-radius:7px;padding:6px 12px;cursor:pointer}
 button:hover,select:hover{border-color:#4b5d78}
 button.primary{background:#1f4f8f;border-color:#2f6dbd;min-width:96px}
@@ -60,7 +60,6 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
 </style>
 </head>
 <body>
-<a href="index.html" class="home-link" style="display:inline-block;margin:10px 16px 0;font:600 14px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:inherit;opacity:.75;text-decoration:none">&larr; All visualizers</a>
 <div class="wrap">
   <h1>Sorting: watch a network learn from 60,000 digits</h1>
   <p class="sub">Each handwritten digit goes through the network and lands in the bin for its guess. Right answers settle green. Wrong ones flash red and bounce back as blame, and that blame nudges the connections.</p>
@@ -84,7 +83,9 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
       <select id="lr"><option>0.01</option><option>0.03</option><option>0.1</option><option>0.3</option><option>1</option><option>3</option></select></label>
     <label class="ctl" title="Show each neuron's incoming weights as a small picture"><input type="checkbox" id="heatChk"> Weight pictures</label>
     <button id="tlBtn">Time-lapse one digit</button>
-    <button id="reset">New random network</button>
+    <label class="ctl" title="Same seed = same starting network and same digit order for everyone">Seed
+      <input id="seed" type="number" min="1" max="9999" step="1" value="1" style="width:5.5em;font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:#0d1117;color:var(--text)"></label>
+    <button id="reset" title="Pick a new random seed and start over">New random network</button>
   </div>
   <div class="hint" id="hint"></div>
   <div class="key">
@@ -159,6 +160,11 @@ aside th{color:var(--muted);font-weight:500;font-size:12px}
 <script>
 // ===== Network engine: 784 -> 16 -> 16 -> 10, sigmoid hidden, softmax output, cross-entropy =====
 const N_IN = 784, N_H1 = 16, N_H2 = 16, N_OUT = 10;
+function readSeed() {
+  const el = document.getElementById('seed'); if (!el) return 1;
+  const v = Math.round(+el.value); const s = v >= 1 && v <= 9999 ? v : 1; el.value = s; return s;
+}
+try { const q = +new URLSearchParams(location.search).get('seed'); if (q >= 1 && q <= 9999) document.addEventListener('DOMContentLoaded', () => { const el = document.getElementById('seed'); if (el) el.value = Math.round(q); }); } catch (e) {}
 
 function mulberry32(a) {
   return function () {
@@ -354,7 +360,7 @@ function shuffle(r) { const o = new Int32Array(60000); for (let i = 0; i < 60000
 
 function resetAll() {
   playing = false; anim = null; view = null; sel = null; evalJob = null; evalPending = false;
-  seedNo++; net = makeNet(seedNo * 1013 + 7); rng = mulberry32(seedNo * 7919 + 3);
+  seedNo = readSeed(); net = makeNet(seedNo * 1013 + 7); rng = mulberry32(seedNo * 7919 + 3);
   order = shuffle(rng); pos = 0; pass = 1; seen = 0;
   status.fill(0); lastGuess.fill(-1); studiedPass = rightPass = 0; passN.fill(0); passR.fill(0); recent = []; recentRight = 0;
   bins = []; for (let k = 0; k < 10; k++) bins.push({ ring: [], count: 0, wrong: 0, conf: new Int32Array(10), dirty: true, cv: null });
@@ -1266,7 +1272,8 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
 });
 $('speed').onchange = e => { speed = e.target.value; if (!isWatch() && anim && anim.v.kind !== 'test') finishAnim(); else if (anim) anim.factor = WATCH[speed] || anim.factor; flowCarry = 0; updateButtons(); };
 $('lr').onchange = e => { stepSizes[mode] = +e.target.value; panelDirty = true; };
-$('reset').onclick = () => { if (!ready) return; resetAll(); };
+$('reset').onclick = () => { if (!ready) return; $('seed').value = 1 + Math.floor(Math.random() * 9999); resetAll(); };
+$('seed').onchange = () => { if (!ready) return; resetAll(); };
 
 // ======================= draw pad =======================
 const pad = $('pad'), pctx = pad.getContext('2d');
