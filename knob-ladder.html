@@ -133,11 +133,6 @@ canvas{display:block}
 
   <section class="panel controls" aria-label="Network and digit">
     <div class="row">
-      <span class="lbl">Seed</span>
-      <input type="number" id="seed" value="1" min="1" max="99999" aria-label="Seed">
-      <button class="b" id="rseed" title="Pick a new random seed">🎲 Random</button>
-    </div>
-    <div class="row">
       <span class="lbl">Wrong digit</span>
       <button class="b" id="prevCase" aria-label="Previous wrong digit">◀</button>
       <canvas id="caseDigit" width="40" height="40" aria-hidden="true"></canvas>
@@ -512,23 +507,36 @@ function animateDials(dials, from, ms) {
 // ---------- shared state ----------
 let SEED = 1, BASE = null, CASES = [], caseIdx = 0;
 const A = () => VAL_X[CASES[caseIdx].n], LA = () => CASES[caseIdx].label, GA = () => CASES[caseIdx].guess;
-function readSeed() { const s = Math.max(1, Math.min(99999, Math.floor(+$("seed").value || 1))); $("seed").value = s; return s; }
+// The network is fixed (seed 1) so every student sees the same digits and numbers. A teacher can still try ?seed=N in the address.
+function readSeed() { const q = parseInt(new URLSearchParams(location.search).get("seed"), 10); return q >= 1 && q <= 99999 ? q : 1; }
+// the digit to open on: one hidden node clearly loudest, its weight into the right answer at or below zero, and a moderate turn flips the guess
+function showcaseIndex(cases) {
+  let best = 0, bestScore = -Infinity;
+  cases.forEach((c, k) => {
+    const x = VAL_X[c.n], fw = forward(BASE, x), hs = fw.h.slice().sort((a, b) => b - a), i = fw.h.indexOf(hs[0]), w0 = BASE.W2[c.label][i];
+    if (hs[0] < .8 || hs[1] / hs[0] > .6 || w0 > 0) return;
+    const n = cloneNet(BASE); let need = null;
+    for (let w = w0; w <= 2; w += .05) { n.W2[c.label][i] = w; if (guessOf(forward(n, x).o) === c.label) { need = w - w0; break; } }
+    if (need === null) return;
+    const score = hs[0] - hs[1] - Math.abs(need - .85) * .3;   // a clear winner, and a flip that takes a modest turn
+    if (score > bestScore) { bestScore = score; best = k; }
+  });
+  return best;
+}
 function rebuildNet() {
   SEED = readSeed();
   BASE = halfTrained(SEED, TRAIN_X.length);
-  CASES = wrongCases(BASE); caseIdx = 0;
-  history.replaceState(null, "", `?seed=${SEED}`);
-  $("netText").innerHTML = `Seed ${SEED}: after one pass over the 1,000 training digits this network gets <b>${(accuracy(BASE, VAL_X, VAL_Y) * 100).toFixed(0)}%</b> of validation digits right. It's half-trained on purpose.`;
+  CASES = wrongCases(BASE);
+  const sc = showcaseIndex(CASES); CASES.unshift(...CASES.splice(sc, 1)); caseIdx = 0;   // the showcase digit comes first
+  $("netText").innerHTML = `After one pass over the 1,000 training digits this network gets <b>${(accuracy(BASE, VAL_X, VAL_Y) * 100).toFixed(0)}%</b> of validation digits right. It's half-trained on purpose.`;
   setCase();
 }
 function setCase() {
   const c = CASES[caseIdx];
   drawDigit($("caseDigit"), A());
-  $("caseText").innerHTML = `#${caseIdx + 1}: ${c.label === 8 ? "an" : "a"} <b>${c.label}</b> it reads as <b style="color:var(--back)">${c.guess}</b>`;
+  $("caseText").innerHTML = `#${caseIdx + 1} of ${CASES.length}: ${c.label === 8 ? "an" : "a"} <b>${c.label}</b> it reads as <b style="color:var(--back)">${c.guess}</b>`;
   initS0(); initS1(); initS2(); initS3(); initS4(); initS5();
 }
-$("seed").addEventListener("change", rebuildNet);
-$("rseed").addEventListener("click", () => { $("seed").value = 1 + Math.floor(Math.random() * 9999); rebuildNet(); });
 $("prevCase").addEventListener("click", () => { caseIdx = (caseIdx - 1 + CASES.length) % CASES.length; setCase(); });
 $("nextCase").addEventListener("click", () => { caseIdx = (caseIdx + 1) % CASES.length; setCase(); });
 
@@ -800,7 +808,6 @@ $("s5run").addEventListener("click", () => { if (runTimer) { stopRun(); return; 
 $("s5reset").addEventListener("click", initS5);
 
 // ---------- start ----------
-{ const q = new URLSearchParams(location.search).get("seed"); if (q) $("seed").value = q; }
 rebuildNet();
 openStage(0, false);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => stages.forEach(s => s.classList.contains("open") && redrawStage(+s.dataset.n)));
