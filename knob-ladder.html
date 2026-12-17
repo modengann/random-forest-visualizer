@@ -97,7 +97,7 @@ canvas{display:block}
 .orow.focus{outline:2px solid var(--hl)}
 .dials{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-start}
 .dial{display:flex;flex-direction:column;align-items:center;gap:2px;touch-action:none}
-.dial canvas{cursor:ns-resize}
+.dial canvas{cursor:grab}.dial canvas:active{cursor:grabbing}
 .dial .v{font:700 .85rem var(--mono)}
 .dial .cap{font-size:.78rem;color:var(--muted);text-align:center;max-width:110px;line-height:1.2}
 .hbar{height:6px;width:70px;background:var(--chip);border-radius:3px;overflow:hidden}
@@ -151,7 +151,7 @@ canvas{display:block}
       </div>
       <div class="grid2" style="margin-top:12px">
         <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s1outs"></div></div>
-        <div class="try"><b>Try it</b> (drag the knob up or down, or scroll on it)
+        <div class="try"><b>Try it</b> (grab the knob and turn it, or scroll on it)
           <ol>
             <li>Which way does the green arrow say to turn? Turn it that way. What happens to the error?</li>
             <li>Turn the other way. Did the slope's sign tell the truth?</li>
@@ -219,14 +219,14 @@ canvas{display:block}
   <section class="stage" id="st4" data-n="4">
     <header><span class="num">4</span><div class="t"><h2>The hidden node's own knobs</h2><div class="sum">✓ Only inked pixels' knobs do anything, and this node's change ripples out to all 10 outputs: blame two layers deep.</div></div><span class="knobs">65 of 460 knobs</span></header>
     <div class="body">
-      <p class="intro">Now make it real: the hidden node's output comes from its 64 pixel weights and its bias. Each square below is a knob for the pixel in the same spot. Drag a square up or down to turn it. Faded squares sit on blank pixels.</p>
+      <p class="intro">Now make it real: the hidden node's output comes from its 64 pixel weights and its bias. Each square below is a knob for the pixel in the same spot. Grab a square and turn it around its center, like a dial. Faded squares sit on blank pixels.</p>
       <div class="row chips" id="s4pick"></div>
       <div class="grid2" style="margin-top:10px">
         <div class="card">
           <span class="lbl">Hidden node <span id="s4name"></span>: 64 pixel knobs + bias</span>
           <div class="row" style="align-items:flex-start;gap:16px"><canvas id="s4grid" width="360" height="360" style="touch-action:none"></canvas>
             <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">The digit</span><canvas id="s4digit" width="110" height="110"></canvas><div id="s4bias"></div></div></div>
-          <div class="tip" id="s4tip">Hover or drag a square.</div>
+          <div class="tip" id="s4tip">Hover a square, or grab it and turn.</div>
           <div class="eq" id="s4eq"></div>
         </div>
         <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s4outs"></div></div>
@@ -260,7 +260,7 @@ canvas{display:block}
         <span class="stat"><span class="lbl">Steps of learn</span><b id="s5steps">0</b></span>
         <span class="stat"><span class="lbl">All 400 validation digits</span><b id="s5val"></b></span>
       </div>
-      <div class="tip" id="s5tip">Hover or drag any square. Green wedges point the way that shrinks the error on the digit to fix.</div>
+      <div class="tip" id="s5tip">Hover any square, or grab one and turn it. Green wedges point the way that shrinks the error on the digit to fix.</div>
       <div class="forest" id="s5forest"></div>
       <p class="intro" id="s5payoff" hidden><b>What just happened:</b> one step of <code>train_one</code> worked out an arrow for <b>every one of the 460 knobs</b>, starting from a single error, and turned them all at once. That's backprop: not magic, just a fast way to get every knob's arrow. <span id="s5twist" hidden>Now look at the validation score: it has dropped. Training on only these two digits fixed them and broke others. That's why <code>train</code> uses all 1,000, shuffled.</span></p>
       <p class="lesson">Backprop is a fast way to work out every knob's arrow at once, starting from one error.</p>
@@ -353,7 +353,10 @@ const sgnWord = v => v < 0 ? "up" : "down";      // a negative slope means turni
 function hexA(hex, a) { const h = hex.replace("#", ""); const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
 function fitCanvas(c) { const dpr = window.devicePixelRatio || 1, w = +c.getAttribute("width"), h = +c.getAttribute("height"); if (c._w !== w || c._dpr !== dpr) { c.style.width = w + "px"; c.style.height = h + "px"; c.width = w * dpr; c.height = h * dpr; c._w = w; c._dpr = dpr; c._h = h; } const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); return g; }
 function drawDigit(c, x) { const g = fitCanvas(c), s = c._w / 8; for (let k = 0; k < 64; k++) { const v = Math.round(255 * (1 - x[k])); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect((k % 8) * s, Math.floor(k / 8) * s, s + .5, s + .5); } g.strokeStyle = css("--line"); g.strokeRect(.5, .5, c._w - 1, c._w - 1); }
-const ANG = v => 150 * Math.tanh(v / 4) * Math.PI / 180;   // knob angle (from 12 o'clock): squashed so huge weights still fit
+const ANG = v => 150 * Math.tanh(v / 4) * Math.PI / 180;
+const VAL = a => { const d = Math.max(-149.5, Math.min(149.5, a * 180 / Math.PI)); return 4 * Math.atanh(d / 150); };   // angle back to a weight
+const ptrAng = (e, cx, cy) => Math.atan2(e.clientX - cx, cy - e.clientY);   // 0 at 12 o'clock, clockwise positive
+const unwrap = d => d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;   // knob angle (from 12 o'clock): squashed so huge weights still fit
 function wColor(w, m) { const t = Math.min(1, Math.abs(w) / (m || 1)); return hexA(w >= 0 ? css("--pos") : css("--neg"), .1 + .75 * t); }
 
 // outputs list; ghost = earlier outputs (gray tick); focus = output row to outline
@@ -370,10 +373,10 @@ function makeDial(parent, { size = 96, cap = "", onDrag }) {
   parent.appendChild(wrap);
   const c = wrap.querySelector("canvas"), v = wrap.querySelector(".v");
   const d = { el: wrap, c, value: 0, help: 0, rel: 0, from: null, glow: 0 };
-  let y0 = null, v0 = 0;
-  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = d.value; e.preventDefault(); });
-  c.addEventListener("pointermove", e => { if (y0 === null) return; const k = e.shiftKey ? .004 : .02; onDrag(v0 + (y0 - e.clientY) * k); });
-  const end = () => { y0 = null; }; c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  let rot = null;   // turn it like a real knob: the pointer's angle around the center drives the knob's angle
+  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); const r = c.getBoundingClientRect(); rot = { cx: r.left + r.width / 2, cy: r.top + r.height / 2 + 2 }; rot.last = ptrAng(e, rot.cx, rot.cy); rot.a = ANG(d.value); e.preventDefault(); });
+  c.addEventListener("pointermove", e => { if (!rot) return; const now = ptrAng(e, rot.cx, rot.cy); rot.a += unwrap(now - rot.last) * (e.shiftKey ? .25 : 1); rot.last = now; rot.a = Math.max(-149.5 * Math.PI / 180, Math.min(149.5 * Math.PI / 180, rot.a)); onDrag(VAL(rot.a)); });
+  const end = () => { rot = null; }; c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
   c.addEventListener("wheel", e => { e.preventDefault(); onDrag(d.value - Math.sign(e.deltaY) * (e.shiftKey ? .01 : .05)); }, { passive: false });
   c.addEventListener("keydown", e => { const k = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05 }[e.key]; if (k) { e.preventDefault(); onDrag(d.value + k); } });
   d.draw = () => {
@@ -405,8 +408,8 @@ function makeKnobGrid(canvas, { cols, rows, cell, cells, onChange, onHover, gap 
   const G = { canvas, cells, anim: null, from: null, glow: null, scaleM: 1 };
   const at = e => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const ci = Math.floor(x / (cell + gap)), ri = Math.floor(y / (cell + gap)); return ci >= 0 && ci < cols && ri >= 0 && ri < rows ? ri * cols + ci : -1; };
   let drag = null;
-  canvas.addEventListener("pointerdown", e => { const i = at(e); if (i < 0 || !cells[i]) return; canvas.setPointerCapture(e.pointerId); drag = { i, y0: e.clientY, v0: cells[i].get() }; e.preventDefault(); });
-  canvas.addEventListener("pointermove", e => { if (drag) { const k = e.shiftKey ? .004 : .02; cells[drag.i].set(drag.v0 + (drag.y0 - e.clientY) * k); onChange(drag.i, true); onHover(drag.i); } else onHover(at(e)); });
+  canvas.addEventListener("pointerdown", e => { const i = at(e); if (i < 0 || !cells[i]) return; canvas.setPointerCapture(e.pointerId); const r = canvas.getBoundingClientRect(); const cx = r.left + (i % cols) * (cell + gap) + cell / 2, cy = r.top + Math.floor(i / cols) * (cell + gap) + cell / 2; drag = { i, cx, cy, last: ptrAng(e, cx, cy), a: ANG(cells[i].get()) }; e.preventDefault(); });
+  canvas.addEventListener("pointermove", e => { if (drag) { const now = ptrAng(e, drag.cx, drag.cy); drag.a = Math.max(-149.5 * Math.PI / 180, Math.min(149.5 * Math.PI / 180, drag.a + unwrap(now - drag.last) * (e.shiftKey ? .25 : 1))); drag.last = now; cells[drag.i].set(VAL(drag.a)); onChange(drag.i, true); onHover(drag.i); } else onHover(at(e)); });
   const end = () => { if (drag) { onChange(drag.i, false); drag = null; } }; canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("pointerleave", () => { if (!drag) onHover(-1); });
   canvas.addEventListener("wheel", e => { const i = at(e); if (i < 0 || !cells[i]) return; e.preventDefault(); cells[i].set(cells[i].get() - Math.sign(e.deltaY) * (e.shiftKey ? .01 : .05)); onChange(i, false); onHover(i); }, { passive: false });
@@ -600,7 +603,7 @@ function initS4() {
   drawS4();
 }
 function s4tip(k) {
-  if (k < 0) { $("s4tip").textContent = "Hover or drag a square."; return; }
+  if (k < 0) { $("s4tip").textContent = "Hover a square, or grab it and turn."; return; }
   const x = A()[k], w = S4.net.W1[S4.i][k], s = S4.g.gW1[S4.i][k];
   $("s4tip").innerHTML = `pixel row ${Math.floor(k / 8)}, col ${k % 8}: ink ${x.toFixed(2)} · weight ${f3(w)} · slope ${f3(s)}${x === 0 ? " (blank pixel: turning it does nothing)" : ` → turn ${sgnWord(s)}`}`;
 }
@@ -641,7 +644,7 @@ function initS5() {
   }
   drawS5();
 }
-function s5tip(cl) { if (!cl) { $("s5tip").textContent = "Hover or drag any square. Green wedges point the way that shrinks the error on the digit to fix."; return; } const s = cl.grad(); $("s5tip").textContent = `${cl.name}: weight ${f3(cl.get())} · slope ${f3(s)}${Math.abs(s) < 1e-6 ? " (no effect on this digit)" : ` → turn ${sgnWord(s)}`}`; }
+function s5tip(cl) { if (!cl) { $("s5tip").textContent = "Hover any square, or grab one and turn it. Green wedges point the way that shrinks the error on the digit to fix."; return; } const s = cl.grad(); $("s5tip").textContent = `${cl.name}: weight ${f3(cl.get())} · slope ${f3(s)}${Math.abs(s) < 1e-6 ? " (no effect on this digit)" : ` → turn ${sgnWord(s)}`}`; }
 function drawS5(noGrid) {
   const [[xa, la], [xb, lb]] = s5both();
   S5.g = backward(S5.net, xa, la);
