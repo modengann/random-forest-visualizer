@@ -215,7 +215,7 @@ canvas{display:block}
       <div class="job" id="s2job"></div>
       <div class="row chips" id="s2pick"></div>
       <div class="grid2" style="margin-top:10px">
-        <div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">This node's 6 weights and its bias</span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div><div class="dials" id="s2dials"></div>
+        <div class="card" id="s2panel"><div class="row" style="justify-content:space-between"><span class="lbl" id="s2panelLbl">This node's 6 weights and its bias</span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div><div class="small" id="s2own"></div><div class="dials" id="s2dials"></div>
           <div class="eq" id="s2eq"></div></div>
         <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s2outs"></div></div>
       </div>
@@ -681,7 +681,7 @@ $("s1reset").addEventListener("click", () => { S1.net.W2[LA()][S1.i] = S1.start;
 let S2 = { dials: [] };
 function initS2() {
   S2.net = cloneNet(BASE); S2.j = S2.j === "guess" ? "guess" : "label";
-  $("s2pick").innerHTML = `<span class="lbl">Node:</span><button data-j="label">output ${LA()} (right answer)</button><button data-j="guess">output ${GA()} (the wrong guess)</button>`;
+  $("s2pick").innerHTML = `<span class="lbl">Show the knobs of:</span><button data-j="label">output node ${LA()} (right answer)</button><button data-j="guess">output node ${GA()} (wrong guess)</button>`;
   $("s2pick").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { S2.j = b.dataset.j; S2.net = cloneNet(BASE); drawS2(); }));
   if (!S2.dials.length) for (let k = 0; k <= NH; k++) S2.dials.push(makeDial($("s2dials"), { size: 92, cap: "", onDrag: v => { setS2(k, v); drawS2(); } }));
   drawS2();
@@ -692,8 +692,12 @@ function setS2(k, v) { const j = s2node(); v = Math.max(-12, Math.min(12, v)); i
 function drawS2() {
   const la = LA(), j = s2node(), g = backward(S2.net, A(), la), fw = g.fw;
   $("s2pick").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.j === S2.j));
+  const tint = j === la ? "var(--fwd)" : "var(--back)", other = j === la ? GA() : la;
+  $("s2panel").style.borderColor = tint; $("s2panel").style.borderWidth = "2px";
+  $("s2panelLbl").innerHTML = `<span style="color:${tint}">Output node ${j}'s</span> 6 weights + bias`;
+  $("s2own").innerHTML = `These 7 knobs live inside output node ${j}. Each output node keeps its own weights, so switching to output node ${other} shows <i>its</i> 7 knobs, not these ones re-aimed.`;
   const grads = [...g.gW2[j], g.gb2[j]], gm = Math.max(...grads.map(Math.abs), 1e-12);
-  S2.dials.forEach((d, k) => { d.value = getS2(k); d.help = -grads[k]; d.rel = Math.abs(grads[k]) / gm; d.el.querySelector(".cap").innerHTML = k < NH ? `from hidden ${k}<div class="hbar" title="hidden output ${fw.h[k].toFixed(3)}"><i style="width:${fw.h[k] * 100}%"></i></div>h = ${fw.h[k].toFixed(2)} · slope ${f3(grads[k])}` : `bias<div class="hbar"><i style="width:100%"></i></div>input always 1 · slope ${f3(grads[k])}`; d.draw(); });
+  S2.dials.forEach((d, k) => { d.value = getS2(k); d.help = -grads[k]; d.rel = Math.abs(grads[k]) / gm; d.el.querySelector(".cap").innerHTML = k < NH ? `<b>h${k} → node ${j}</b><div class="hbar" title="hidden output ${fw.h[k].toFixed(3)}"><i style="width:${fw.h[k] * 100}%"></i></div>h = ${fw.h[k].toFixed(2)} · slope ${f3(grads[k])}` : `<b>node ${j}'s bias</b><div class="hbar"><i style="width:100%"></i></div>input always 1 · slope ${f3(grads[k])}`; d.draw(); });
   const t = j === la ? 1 : 0;
   $("s2intro").innerHTML = `Now all 6 weights into output node <b>${j}</b> are knobs, plus its bias. They all share one <b>blame on total</b>, and each knob's arrow is that blame × the input it multiplies (the blue bar under it).`;
   $("s2eq").innerHTML = `output ${j} = <b>${p3(fw.o[j])}</b> (target ${t}) · blame = 2 × (${p3(fw.o[j])} − ${t}) = <span class="bl">${f3(g.blameO[j])}</span><br>blame on total = ${f3(g.blameO[j])} × ${p3(fw.o[j])} × (1 − ${p3(fw.o[j])}) = <span class="bl">${f3(g.botO[j])}</span><br>each knob's slope = <span class="bl">${f3(g.botO[j])}</span> × its input`;
