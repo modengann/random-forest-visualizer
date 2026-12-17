@@ -156,7 +156,8 @@ canvas{display:block}
             <li>Which way does the green arrow say to turn? Turn it that way. What happens to the error?</li>
             <li>Turn the other way. Did the slope's sign tell the truth?</li>
             <li>Keep turning the helpful way. Why does the slope fade toward 0? (Look at the output: what does the squash do near 1?)</li>
-            <li>Can this one knob make the network read the digit right? Why not?</li>
+            <li>Turn it until the guess flips to the right answer. Did any other output bar move? Why not? (Which outputs does this one weight feed?)</li>
+            <li>That fixed this digit with one big weight. What might a weight that big do to every <i>other</i> digit that lights up this hidden node? (Stage 5 comes back to this.)</li>
           </ol></div>
       </div>
       <p class="lesson">A weight's slope = blame on its node's total × the input it multiplies. Its sign says which way to turn; its size says how much turning matters.</p>
