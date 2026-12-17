@@ -210,7 +210,7 @@ canvas{display:block}
       <p class="intro" id="s2intro"></p>
       <div class="row chips" id="s2pick"></div>
       <div class="grid2" style="margin-top:10px">
-        <div class="card"><span class="lbl">This node's 6 weights and its bias</span><div class="dials" id="s2dials"></div>
+        <div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">This node's 6 weights and its bias</span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div><div class="dials" id="s2dials"></div>
           <div class="eq" id="s2eq"></div></div>
         <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s2outs"></div></div>
       </div>
@@ -222,7 +222,7 @@ canvas{display:block}
           <li>Switch to the node for the wrong guess. Why do its arrows point the other way?</li>
         </ol></div>
       <p class="lesson">Every weight on a node shares the same blame on total. The input it multiplies decides how big its arrow is. A dim input (near 0) gives a tiny arrow.</p>
-      <div class="row next"><button class="b go" id="s2step">Turn every knob by its arrow (one step of learn)</button><button class="b" id="s2reset">Reset</button><button class="b primary" data-next="3">Done: is the layer before to blame? →</button></div>
+      <div class="row next"><button class="b go" id="s2step">Turn every knob by its arrow (one step of learn)</button><button class="b" id="s2reset">↺ Reset all knobs</button><button class="b primary" data-next="3">Done: is the layer before to blame? →</button></div>
     </div>
   </section>
 
@@ -699,7 +699,8 @@ $("s2step").addEventListener("click", () => {
   for (let i = 0; i < NH; i++) S2.net.W2[j][i] -= STEP * g.gW2[j][i]; S2.net.b2[j] -= STEP * g.gb2[j];
   drawS2(); animateDials(S2.dials, from, 700);
 });
-$("s2reset").addEventListener("click", () => { S2.net = cloneNet(BASE); drawS2(); });
+function resetS2() { const from = S2.dials.map((_, k) => getS2(k)); S2.net = cloneNet(BASE); drawS2(); animateDials(S2.dials, from, 600); }
+$("s2reset").addEventListener("click", resetS2); $("s2resetTop").addEventListener("click", resetS2);
 
 // ================= Stage 3: is the layer before to blame? =================
 let S3 = {};
