@@ -13,7 +13,7 @@
    green arrow = "turn this way to shrink the error". */
 :root{
   --bg:#f3f1ec; --panel:#fffdf8; --ink:#1b1d24; --muted:#5d6170; --line:#d9d5cc; --edge:#8a8f9e; --chip:#ebe7df;
-  --fwd:#1f5bff; --back:#e5362d; --pos:#0e9384; --neg:#7b4bd1; --right:#1d9a3f; --hl:#f4b400;
+  --fwd:#1f5bff; --back:#e5362d; --keep:#e0820b; --pos:#0e9384; --neg:#7b4bd1; --right:#1d9a3f; --hl:#f4b400;
   --display:"Archivo","Arial Narrow",system-ui,sans-serif;
   --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
@@ -21,7 +21,7 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296; --chip:#252a35;
-    --fwd:#5c8bff; --back:#ff5a4f; --pos:#2cc3b0; --neg:#a582f0; --right:#3fcf6a; --hl:#ffd24a; color-scheme:dark;
+    --fwd:#5c8bff; --back:#ff5a4f; --keep:#ffa53a; --pos:#2cc3b0; --neg:#a582f0; --right:#3fcf6a; --hl:#ffd24a; color-scheme:dark;
   }
 }
 *{box-sizing:border-box}
@@ -118,6 +118,11 @@ canvas{display:block}
 .dial .cap{font-size:.78rem;color:var(--muted);text-align:center;max-width:110px;line-height:1.2}
 .hbar{height:6px;width:70px;background:var(--chip);border-radius:3px;overflow:hidden}
 .hbar i{display:block;height:100%;background:var(--fwd)}
+.hbar.k i{background:var(--keep)}
+.verdict{font:700 .72rem var(--body);border-radius:999px;padding:1px 7px;margin-top:2px;display:inline-block}
+.verdict.good{background:color-mix(in srgb,var(--right) 18%,transparent);color:var(--right)}
+.verdict.bad{background:color-mix(in srgb,var(--back) 14%,transparent);color:var(--back)}
+.verdict.meh{background:var(--chip);color:var(--muted)}
 .forest{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
 .forest .card{padding:6px;gap:3px;flex:none}
 .tip{font:500 .85rem var(--mono);min-height:1.5em;color:var(--muted)}
@@ -209,25 +214,30 @@ canvas{display:block}
 
   <!-- ===== Stage 2 ===== -->
   <section class="stage" id="st2" data-n="2">
-    <header><span class="num">2</span><div class="t"><h2>One node, all its knobs</h2><div class="sum">✓ Each knob's arrow is blame on total × the input it multiplies: bright input, big arrow; dim input, tiny arrow.</div></div><span class="knobs">7 of 460 knobs</span></header>
+    <header><span class="num">2</span><div class="t"><h2>One node, two digits</h2><div class="sum">✓ One set of knobs has to serve every digit. A knob can only tell two digits apart if its input is different for them.</div></div><span class="knobs">7 of 460 knobs</span></header>
     <div class="body">
       <p class="intro" id="s2intro"></p>
       <div class="job" id="s2job"></div>
-      <div class="row chips" id="s2pick"></div>
       <div class="grid2" style="margin-top:10px">
-        <div class="card" id="s2panel"><div class="row" style="justify-content:space-between"><span class="lbl" id="s2panelLbl">This node's 6 weights and its bias</span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div><div class="small" id="s2own"></div><div class="dials" id="s2dials"></div>
-          <div class="eq" id="s2eq"></div></div>
-        <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s2outs"></div></div>
+        <div class="card" id="s2panel" style="border-width:2px;border-color:var(--fwd)">
+          <div class="row" style="justify-content:space-between"><span class="lbl" id="s2panelLbl"></span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div>
+          <div class="small">Two arrows on each knob: <b style="color:var(--right)">green</b> = the way that helps the <span class="s2la"></span>, <b style="color:var(--keep)">orange</b> = the way that protects the <span class="s2lb"></span>. Under each knob: how brightly its hidden node fires for each digit.</div>
+          <div class="dials" id="s2dials"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="card"><div class="row"><canvas id="s2dA" width="44" height="44"></canvas><div><span class="lbl">Fix this one</span><div class="mono" id="s2A"></div></div></div><div class="outs" id="s2outsA"></div></div>
+          <div class="card"><div class="row"><canvas id="s2dB" width="44" height="44"></canvas><div><span class="lbl">Don't break this one</span><div class="mono" id="s2B"></div></div></div><div class="outs" id="s2outsB"></div></div>
+        </div>
       </div>
       <div class="try"><b>Try it</b>
         <ol>
-          <li>Which knob has the biggest arrow? Look at the blue bar under it: what do the big-arrow knobs have in common?</li>
-          <li>Turn the biggest-arrow knob a little, then the smallest-arrow knob the same amount. Which changed the error more?</li>
-          <li>Press <b>Turn every knob by its arrow</b>. That is exactly what <code>learn</code> does to this one node (job 3).</li>
-          <li>Switch to the node for the wrong guess. Why do its arrows point the other way?</li>
+          <li>Look at the knob with the most leverage from Stage 0 (<span class="s2top"></span>). Turn it up until the <span class="s2la"></span> is fixed. What happened to the <span class="s2lb"></span>? Look at the two activation bars under that knob: why?</li>
+          <li>Reset. Find the knob whose hidden node <b>fires more for the <span class="s2la"></span></b>. Turn it up. What happens to each digit this time? Then try the one that fires more for the <span class="s2lb"></span>: which way should it go?</li>
+          <li>Fix the <span class="s2la"></span> without breaking the <span class="s2lb"></span>. Which knobs did you use? Which did you leave alone, and why?</li>
+          <li>Reset, then press <b>One step of learn on both digits</b> a few times. Which knobs did <code>learn</code> move most? Did it pick the same knobs you did?</li>
         </ol></div>
-      <p class="lesson">Every weight on a node shares the same blame on total. The input it multiplies decides how big its arrow is. A dim input (near 0) gives a tiny arrow.</p>
-      <div class="row next"><button class="b go" id="s2step">Turn every knob by its arrow (one step of learn)</button><button class="b" id="s2reset">↺ Reset all knobs</button><button class="b primary" data-next="3">Done: is the layer before to blame? →</button></div>
+      <p class="lesson">Every digit goes through the same knobs. Turning a knob changes output <span class="s2la"></span> by (its activation) for each digit, so a knob can only help one digit without hurting the other if its hidden node fires differently for them. <code>learn</code> adds up every digit's arrows, and that sum is the trade-off.</p>
+      <div class="row next"><button class="b go" id="s2step">One step of learn on both digits</button><button class="b" id="s2reset">↺ Reset all knobs</button><button class="b primary" data-next="3">Done: is the layer before to blame? →</button></div>
     </div>
   </section>
 
@@ -426,7 +436,7 @@ function makeDial(parent, { size = 96, cap = "", onDrag }) {
   c.addEventListener("wheel", e => { e.preventDefault(); onDrag(d.value - Math.sign(e.deltaY) * (e.shiftKey ? .01 : .05)); }, { passive: false });
   c.addEventListener("keydown", e => { const k = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05 }[e.key]; if (k) { e.preventDefault(); onDrag(d.value + k); } });
   d.draw = () => {
-    const g = fitCanvas(c), S = size, cx = S / 2, cy = S / 2 + 2, r = S * .33, a = ANG(d.value), top = -Math.PI / 2;
+    const g = fitCanvas(c), S = size, cx = S / 2, cy = S / 2 + 2, r = S * (d.help2 !== undefined ? .27 : .33), a = ANG(d.value), top = -Math.PI / 2;
     g.lineCap = "round";
     g.strokeStyle = css("--chip"); g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, r, top - 150 * Math.PI / 180, top + 150 * Math.PI / 180); g.stroke();
     g.strokeStyle = d.value >= 0 ? css("--pos") : css("--neg"); g.beginPath(); g.arc(cx, cy, r, top + Math.min(0, a), top + Math.max(0, a)); g.stroke();
@@ -440,6 +450,14 @@ function makeDial(parent, { size = 96, cap = "", onDrag }) {
       const a0 = top + a + dir * .12, a1 = a0 + dir * span;
       g.beginPath(); g.arc(cx, cy, R, Math.min(a0, a1), Math.max(a0, a1)); g.stroke();
       const hx = cx + R * Math.cos(a1), hy = cy + R * Math.sin(a1), tx = -Math.sin(a1) * dir, ty = Math.cos(a1) * dir, hs = 5 + 3 * Math.min(1, d.rel);
+      g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(hx + tx * hs, hy + ty * hs); g.lineTo(hx - ty * hs * .8, hy + tx * hs * .8); g.lineTo(hx + ty * hs * .8, hy - tx * hs * .8); g.fill();
+    }
+    if (d.help2 && Math.abs(d.help2) > 1e-9) {   // orange arrow on an outer ring: the way that protects the other digit
+      const dir = d.help2 > 0 ? 1 : -1, rel = Math.min(1, d.rel2 || 0), span = (8 + 50 * rel) * Math.PI / 180, R = r + 17;
+      g.strokeStyle = hexA(css("--keep"), .3 + .7 * rel); g.lineWidth = 1.5 + 3 * rel;
+      const a0 = top + a + dir * .12, a1 = a0 + dir * span;
+      g.beginPath(); g.arc(cx, cy, R, Math.min(a0, a1), Math.max(a0, a1)); g.stroke();
+      const hx = cx + R * Math.cos(a1), hy = cy + R * Math.sin(a1), tx = -Math.sin(a1) * dir, ty = Math.cos(a1) * dir, hs = 4 + 3 * rel;
       g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(hx + tx * hs, hy + ty * hs); g.lineTo(hx - ty * hs * .8, hy + tx * hs * .8); g.lineTo(hx + ty * hs * .8, hy - tx * hs * .8); g.fill();
     }
     v.textContent = f3(d.value);
@@ -677,43 +695,53 @@ $("s1learn").addEventListener("change", drawS1);
 $("s1check").addEventListener("click", () => { S1.revealed = true; $("s1reveal").hidden = false; drawS1Reveal(); $("s1reveal").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
 $("s1reset").addEventListener("click", () => { S1.net.W2[LA()][S1.i] = S1.start; drawS1(); });
 
-// ================= Stage 2: one node, all its knobs =================
+// ================= Stage 2: one node, two digits =================
 let S2 = { dials: [] };
+const s2pair = () => { const c = CASES[caseIdx]; return { xa: VAL_X[c.n], la: c.label, xb: VAL_X[c.rival], lb: VAL_Y[c.rival], ga: c.guess }; };
 function initS2() {
-  S2.net = cloneNet(BASE); S2.j = S2.j === "guess" ? "guess" : "label";
-  $("s2pick").innerHTML = `<span class="lbl">Show the knobs of:</span><button data-j="label">output node ${LA()} (right answer)</button><button data-j="guess">output node ${GA()} (wrong guess)</button>`;
-  $("s2pick").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { S2.j = b.dataset.j; S2.net = cloneNet(BASE); drawS2(); }));
-  if (!S2.dials.length) for (let k = 0; k <= NH; k++) S2.dials.push(makeDial($("s2dials"), { size: 92, cap: "", onDrag: v => { setS2(k, v); drawS2(); } }));
+  S2.net = cloneNet(BASE);
+  if (!S2.dials.length) for (let k = 0; k <= NH; k++) { const d = makeDial($("s2dials"), { size: 112, cap: "", onDrag: v => { setS2(k, v); drawS2(); } }); d.help2 = 0; S2.dials.push(d); }
   drawS2();
 }
-const s2node = () => S2.j === "label" ? LA() : GA();
-function getS2(k) { const j = s2node(); return k < NH ? S2.net.W2[j][k] : S2.net.b2[j]; }
-function setS2(k, v) { const j = s2node(); v = Math.max(-12, Math.min(12, v)); if (k < NH) S2.net.W2[j][k] = v; else S2.net.b2[j] = v; }
+function getS2(k) { const j = LA(); return k < NH ? S2.net.W2[j][k] : S2.net.b2[j]; }
+function setS2(k, v) { const j = LA(); v = Math.max(-12, Math.min(12, v)); if (k < NH) S2.net.W2[j][k] = v; else S2.net.b2[j] = v; }
 function drawS2() {
-  const la = LA(), j = s2node(), g = backward(S2.net, A(), la), fw = g.fw;
-  $("s2pick").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.j === S2.j));
-  const tint = j === la ? "var(--fwd)" : "var(--back)", other = j === la ? GA() : la;
-  $("s2panel").style.borderColor = tint; $("s2panel").style.borderWidth = "2px";
-  $("s2panelLbl").innerHTML = `<span style="color:${tint}">Output node ${j}'s</span> 6 weights + bias`;
-  $("s2own").innerHTML = `These 7 knobs live inside output node ${j}. Each output node keeps its own weights, so switching to output node ${other} shows <i>its</i> 7 knobs, not these ones re-aimed.`;
-  const grads = [...g.gW2[j], g.gb2[j]], gm = Math.max(...grads.map(Math.abs), 1e-12);
-  S2.dials.forEach((d, k) => { d.value = getS2(k); d.help = -grads[k]; d.rel = Math.abs(grads[k]) / gm; d.el.querySelector(".cap").innerHTML = k < NH ? `<b>h${k} → node ${j}</b><div class="hbar" title="hidden output ${fw.h[k].toFixed(3)}"><i style="width:${fw.h[k] * 100}%"></i></div>h = ${fw.h[k].toFixed(2)} · slope ${f3(grads[k])}` : `<b>node ${j}'s bias</b><div class="hbar"><i style="width:100%"></i></div>input always 1 · slope ${f3(grads[k])}`; d.draw(); });
-  const t = j === la ? 1 : 0;
-  $("s2intro").innerHTML = `Now all 6 weights into output node <b>${j}</b> are knobs, plus its bias. They all share one <b>blame on total</b>, and each knob's arrow is that blame × the input it multiplies (the blue bar under it).`;
-  $("s2eq").innerHTML = `output ${j} = <b>${p3(fw.o[j])}</b> (target ${t}) · blame = 2 × (${p3(fw.o[j])} − ${t}) = <span class="bl">${f3(g.blameO[j])}</span><br>blame on total = ${f3(g.blameO[j])} × ${p3(fw.o[j])} × (1 − ${p3(fw.o[j])}) = <span class="bl">${f3(g.botO[j])}</span><br>each knob's slope = <span class="bl">${f3(g.botO[j])}</span> × its input`;
-  renderOuts($("s2outs"), fw.o, la, null, j);
-  // your job: which output to push, and which way
-  const gs = GA(), up = j === la, won = fw.o[la] > fw.o[gs];
-  const bar = (k, txt) => `<span>${txt}</span><span class="obar"><i style="width:${(fw.o[k] * 100).toFixed(1)}%;${k === la ? "" : "background:var(--back)"}"></i></span><span>${fw.o[k].toFixed(3)}</span>`;
+  if (!S2.net) return;
+  const { xa, la, xb, lb, ga } = s2pair(), j = la;
+  const gA = backward(S2.net, xa, la), gB = backward(S2.net, xb, lb), hA = gA.fw.h, hB = gB.fw.h;
+  const sA = [...gA.gW2[j], gA.gb2[j]], sB = [...gB.gW2[j], gB.gb2[j]], m = Math.max(1e-9, ...sA.map(Math.abs), ...sB.map(Math.abs));
+  document.querySelectorAll(".s2la").forEach(e => e.textContent = la); document.querySelectorAll(".s2lb").forEach(e => e.textContent = lb);
+  const lev = hA.indexOf(Math.max(...hA)); document.querySelectorAll(".s2top").forEach(e => e.textContent = `h${lev} → node ${j}`);
+  $("s2panelLbl").innerHTML = `<span style="color:var(--fwd)">Output node ${j}'s</span> 6 weights + bias`;
+  $("s2intro").innerHTML = `Stage 1 fixed one digit and broke others. Here's that problem small enough to solve by hand: output node <b>${j}</b>'s 7 knobs, and just two digits. Both digits go through the <b>same</b> knobs.`;
+  S2.dials.forEach((d, k) => {
+    d.value = getS2(k); d.help = -sA[k]; d.rel = Math.abs(sA[k]) / m; d.help2 = -sB[k]; d.rel2 = Math.abs(sB[k]) / m;
+    let cap;
+    if (k < NH) {
+      const a = hA[k], b = hB[k], ratio = a / Math.max(b, .01);
+      const v = Math.max(a, b) < .25 ? ["meh", "quiet for both: little effect"]
+        : ratio > 2 && a >= .25 ? ["good", `fires more for the ${la}: turn up`]
+        : ratio < .67 && b >= .25 ? ["good", `fires more for the ${lb}: turn down`]
+        : ["bad", "can't tell them apart"];
+      cap = `<b>h${k} → node ${j}</b><div class="mono" style="font-size:.72rem">${la}: ${a.toFixed(2)}</div><div class="hbar"><i style="width:${a * 100}%"></i></div><div class="mono" style="font-size:.72rem">${lb}: ${b.toFixed(2)}</div><div class="hbar k"><i style="width:${b * 100}%"></i></div><span class="verdict ${v[0]}">${v[1]}</span>`;
+    } else cap = `<b>node ${j}'s bias</b><div class="small">input is 1 for every digit</div><span class="verdict bad">can't tell them apart</span>`;
+    d.el.querySelector(".cap").innerHTML = cap; d.el.querySelector(".cap").style.maxWidth = "120px"; d.draw();
+  });
+  drawDigit($("s2dA"), xa); drawDigit($("s2dB"), xb);
+  const oa = gA.fw.o, ob = gB.fw.o, okA = guessOf(oa) === la, okB = guessOf(ob) === lb;
+  $("s2A").innerHTML = `${an(la)}, guessed <b style="color:${okA ? "var(--right)" : "var(--back)"}">${guessOf(oa)}</b>`;
+  $("s2B").innerHTML = `${an(lb)}, guessed <b style="color:${okB ? "var(--right)" : "var(--back)"}">${guessOf(ob)}</b>`;
+  renderOuts($("s2outsA"), oa, la, forward(BASE, xa).o, j); renderOuts($("s2outsB"), ob, lb, forward(BASE, xb).o, j);
+  const bar = (o, k, txt, col) => `<span>${txt}</span><span class="obar"><i style="width:${(o[k] * 100).toFixed(1)}%;background:${col}"></i></span><span>${o[k].toFixed(3)}</span>`;
   $("s2job").innerHTML = `<span class="lbl">Your job</span>
-    <div class="goal">This is ${an(la)}, but the network says ${gs}. Make output ${la} beat output ${gs}.</div>
-    <div>You're working on <b>output ${j}</b> ${up ? `(the right answer). Its target is 1, so turn its knobs to push it <b style="color:var(--right)">up ↑</b>.` : `(the wrong guess). Its target is 0, so turn its knobs to push it <b style="color:var(--back)">down ↓</b>.`} The green arrows show which way each knob helps. ${up ? `You could also switch to output ${gs} and push it down.` : `You could also switch to output ${la} and push it up.`}</div>
-    <div class="race">${bar(la, `output ${la} (right)`)}${bar(gs, `output ${gs} (guess)`)}</div>
-    <div class="small">${won ? `<b style="color:var(--right)">✓ Output ${la} is winning: the network now reads it right.</b>` : `Output ${la} needs to get past ${fw.o[gs].toFixed(3)}. Gap: ${(fw.o[gs] - fw.o[la]).toFixed(3)}.`}</div>`;
+    <div class="goal">Turn output node ${j}'s knobs so it wins on the ${la}, but still loses on the ${lb}.</div>
+    <div>On the ${la}, output ${j} should go <b style="color:var(--right)">up ↑</b> past output ${guessOf(forward(BASE, xa).o)}. On the ${lb}, output ${j} must stay <b style="color:var(--keep)">below</b> output ${lb}. Every turn moves output ${j} on <b>both</b> digits at once.</div>
+    <div class="race">${bar(oa, j, `on the ${la}: output ${j}`, "var(--fwd)")}${bar(oa, ga, `on the ${la}: output ${ga}`, "var(--back)")}${bar(ob, j, `on the ${lb}: output ${j}`, "var(--fwd)")}${bar(ob, lb, `on the ${lb}: output ${lb}`, "var(--keep)")}</div>
+    <div class="small">${okA && okB ? `<b style="color:var(--right)">✓ Both right: the ${la} reads as ${la} and the ${lb} still reads as ${lb}.</b>` : okA ? `<b style="color:var(--back)">The ${la} is fixed, but the ${lb} broke: it now reads as ${guessOf(ob)}.</b>` : okB ? `The ${lb} is safe. The ${la} still reads as ${guessOf(oa)}.` : `Both are wrong right now.`}</div>`;
 }
 $("s2step").addEventListener("click", () => {
-  const la = LA(), j = s2node(), g = backward(S2.net, A(), la), from = S2.dials.map((_, k) => getS2(k));
-  for (let i = 0; i < NH; i++) S2.net.W2[j][i] -= STEP * g.gW2[j][i]; S2.net.b2[j] -= STEP * g.gb2[j];
+  const { xa, la, xb, lb } = s2pair(), j = la, gA = backward(S2.net, xa, la), gB = backward(S2.net, xb, lb), from = S2.dials.map((_, k) => getS2(k));
+  for (let i = 0; i < NH; i++) S2.net.W2[j][i] -= STEP * (gA.gW2[j][i] + gB.gW2[j][i]); S2.net.b2[j] -= STEP * (gA.gb2[j] + gB.gb2[j]);
   drawS2(); animateDials(S2.dials, from, 700);
 });
 function resetS2() { const from = S2.dials.map((_, k) => getS2(k)); S2.net = cloneNet(BASE); drawS2(); animateDials(S2.dials, from, 600); }
