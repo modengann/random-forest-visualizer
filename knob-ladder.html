@@ -143,7 +143,7 @@ canvas{display:block}
       <div class="grid3">
         <div class="card"><span class="lbl">The 6 hidden outputs (locked)</span><canvas id="s1hidden" width="190" height="200"></canvas></div>
         <div class="card" style="align-items:center">
-          <span class="lbl">The knob</span>
+          <span class="lbl" id="s1knobLbl">The weight</span>
           <div id="s1dial"></div>
           <div class="eq" id="s1eq"></div>
         </div>
@@ -501,17 +501,17 @@ function initS1() {
   S1 = { net, i, start: net.W2[la][i] };
   if (!S1.dial) { S1.dial = makeDial($("s1dial"), { size: 150, cap: "", onDrag: v => { S1.net.W2[LA()][S1.i] = Math.max(-12, Math.min(12, v)); drawS1(); } }); }
   const c = CASES[caseIdx], fw = forward(net, A());
-  $("s1intro").innerHTML = `The network reads this <b>${la}</b> as a <b>${c.guess}</b>. Output node <b>${la}</b> should say 1 but says <b>${fw.o[la].toFixed(3)}</b>. Its total is a vote: each hidden node's output times a weight, plus a bias. One of those weights, the one from <b>hidden node ${i}</b>, is now a knob. Every other number in the network is locked.`;
+  $("s1intro").innerHTML = `The network reads this <b>${la}</b> as a <b>${c.guess}</b>. Output node <b>${la}</b> should say 1 but says <b>${fw.o[la].toFixed(3)}</b>. Its total is a vote: each hidden node's output times a weight, plus a bias. One of those weights, the one connecting <b>hidden node ${i}</b> to <b>output node ${la}</b>, is now a knob you can turn. Every other number in the network is locked.`;
   drawS1();
 }
 function drawS1() {
   if (!$("st1").classList.contains("open") && document.readyState === "complete" && S1.drawnOnce) return; S1.drawnOnce = true;
   const net = S1.net, la = LA(), i = S1.i, x = A(), g = backward(net, x, la), fw = g.fw, w = net.W2[la][i], slope = g.gW2[la][i];
-  S1.dial.value = w; S1.dial.help = -slope; S1.dial.rel = Math.min(1, Math.abs(slope) / .05); S1.dial.el.querySelector(".cap").innerHTML = `weight from hidden ${i}<br>into output ${la}`; S1.dial.draw();
+  S1.dial.value = w; S1.dial.help = -slope; S1.dial.rel = Math.min(1, Math.abs(slope) / .05); S1.dial.el.querySelector(".cap").innerHTML = `connects hidden node ${i}<br>to output node ${la}`; $("s1knobLbl").textContent = `The weight from hidden node ${i} to output node ${la}`; S1.dial.draw();
   // hidden bars
   { const c = $("s1hidden"), gg = fitCanvas(c), W = c._w; fw.h.forEach((h, k) => { const y = 8 + k * 31; gg.fillStyle = k === i ? css("--hl") : "transparent"; gg.fillRect(0, y - 4, W, 28); gg.fillStyle = css("--ink"); gg.font = "700 12px " + css("--mono"); gg.fillText(`h${k}`, 4, y + 14); gg.fillStyle = css("--chip"); gg.fillRect(34, y + 3, W - 90, 14); gg.fillStyle = css("--fwd"); gg.fillRect(34, y + 3, (W - 90) * h, 14); gg.fillStyle = css("--ink"); gg.fillText(h.toFixed(3), W - 50, y + 14); }); }
   const z = fw.z2[la], rest = z - w * fw.h[i], o = fw.o[la], E = errorOf(fw.o, la);
-  $("s1eq").innerHTML = `<div class="ln">${T(f3(rest), "other votes")}<span class="op">+</span>${T(f3(w), "the knob", "w")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(z), "total")}<span class="op">→</span>${T("<b>" + p3(o) + "</b>", "output " + la)}</div><div class="ln">${T(E.toFixed(4), "error", "bl")}</div><div class="ln">${T(f3(g.botO[la]), "blame on total", "bl")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(slope), "the knob's slope", "s")}</div>${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
+  $("s1eq").innerHTML = `<div class="ln">${T(f3(rest), "other votes")}<span class="op">+</span>${T(f3(w), `weight h${i}→${la}`, "w")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(z), "total")}<span class="op">→</span>${T("<b>" + p3(o) + "</b>", "output " + la)}</div><div class="ln">${T(E.toFixed(4), "error", "bl")}</div><div class="ln">${T(f3(g.botO[la]), "blame on total", "bl")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(slope), "this weight's slope", "s")}</div>${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
   renderOuts($("s1outs"), fw.o, la, null, la);
   // error curve vs this weight
   const c = $("s1curve"), gg = fitCanvas(c), W = c._w, H = c._h, L = 44, R = W - 10, TP = 10, B = H - 30, lo = -10, hi = 10;
