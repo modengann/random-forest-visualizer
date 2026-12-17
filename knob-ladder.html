@@ -79,6 +79,10 @@ canvas{display:block}
 .eq .w{color:var(--hl);font-weight:700}
 .eq .s{color:var(--right);font-weight:700}
 .eq .bl{color:var(--back);font-weight:700}
+.term{display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;line-height:1.15;margin:0 1px}
+.term small{font:600 .66rem var(--body);color:var(--muted);white-space:nowrap}
+.eq .ln{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 6px;margin:2px 0 8px}
+.eq .op{padding-top:1px}
 
 /* outputs */
 .outs{display:flex;flex-direction:column;gap:2px}
@@ -344,6 +348,7 @@ function wrongCases(net) {
 const $ = id => document.getElementById(id);
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const f2 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2), f3 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(3), p3 = v => v.toFixed(3);
+const T = (val, label, cls = "") => `<span class="term"><span class="${cls}">${val}</span><small>${label}</small></span>`;
 const sgnWord = v => v < 0 ? "up" : "down";      // a negative slope means turning up shrinks the error
 function hexA(hex, a) { const h = hex.replace("#", ""); const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
 function fitCanvas(c) { const dpr = window.devicePixelRatio || 1, w = +c.getAttribute("width"), h = +c.getAttribute("height"); if (c._w !== w || c._dpr !== dpr) { c.style.width = w + "px"; c.style.height = h + "px"; c.width = w * dpr; c.height = h * dpr; c._w = w; c._dpr = dpr; c._h = h; } const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); return g; }
@@ -503,22 +508,22 @@ function drawS1() {
   // hidden bars
   { const c = $("s1hidden"), gg = fitCanvas(c), W = c._w; fw.h.forEach((h, k) => { const y = 8 + k * 31; gg.fillStyle = k === i ? css("--hl") : "transparent"; gg.fillRect(0, y - 4, W, 28); gg.fillStyle = css("--ink"); gg.font = "700 12px " + css("--mono"); gg.fillText(`h${k}`, 4, y + 14); gg.fillStyle = css("--chip"); gg.fillRect(34, y + 3, W - 90, 14); gg.fillStyle = css("--fwd"); gg.fillRect(34, y + 3, (W - 90) * h, 14); gg.fillStyle = css("--ink"); gg.fillText(h.toFixed(3), W - 50, y + 14); }); }
   const z = fw.z2[la], rest = z - w * fw.h[i], o = fw.o[la], E = errorOf(fw.o, la);
-  $("s1eq").innerHTML = `total = (other votes ${f3(rest)}) + <span class="w">${f3(w)}</span> × h${i} ${p3(fw.h[i])} = ${f3(z)}<br>squash → output ${la} = <b>${p3(o)}</b> · error = <span class="bl">${E.toFixed(4)}</span><br>slope = blame on total × h${i} = ${f3(g.botO[la])} × ${p3(fw.h[i])} = <span class="s">${f3(slope)}</span><br>${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
+  $("s1eq").innerHTML = `<div class="ln">${T(f3(rest), "other votes")}<span class="op">+</span>${T(f3(w), "the knob", "w")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(z), "total")}<span class="op">→</span>${T("<b>" + p3(o) + "</b>", "output " + la)}</div><div class="ln">${T(E.toFixed(4), "error", "bl")}</div><div class="ln">${T(f3(g.botO[la]), "blame on total", "bl")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(slope), "the knob's slope", "s")}</div>${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
   renderOuts($("s1outs"), fw.o, la, null, la);
   // error curve vs this weight
-  const c = $("s1curve"), gg = fitCanvas(c), W = c._w, H = c._h, L = 44, R = W - 10, T = 10, B = H - 30, lo = -10, hi = 10;
+  const c = $("s1curve"), gg = fitCanvas(c), W = c._w, H = c._h, L = 44, R = W - 10, TP = 10, B = H - 30, lo = -10, hi = 10;
   const Ew = ww => { const z2 = rest + ww * fw.h[i]; const oo = fw.o.slice(); oo[la] = sig(z2 + 0); return errorOf(oo, la); };
   const pts = []; for (let k = 0; k <= 200; k++) { const ww = lo + (hi - lo) * k / 200; pts.push([ww, Ew(ww)]); }
   const emax = Math.max(...pts.map(p => p[1])) * 1.05, emin = Math.max(0, Math.min(...pts.map(p => p[1])) * .9);
-  const X = ww => L + (ww - lo) / (hi - lo) * (R - L), Y = e => B - (e - emin) / (emax - emin) * (B - T);
-  gg.strokeStyle = css("--line"); gg.lineWidth = 1; gg.beginPath(); gg.moveTo(L, T); gg.lineTo(L, B); gg.lineTo(R, B); gg.stroke();
-  gg.fillStyle = css("--muted"); gg.font = "11px " + css("--mono"); for (const t of [-10, -5, 0, 5, 10]) gg.fillText(t, X(t) - 6, B + 14); gg.fillText("weight →", R - 52, B + 26); gg.fillText(emax.toFixed(2), 2, T + 8); gg.fillText(emin.toFixed(2), 2, B);
+  const X = ww => L + (ww - lo) / (hi - lo) * (R - L), Y = e => B - (e - emin) / (emax - emin) * (B - TP);
+  gg.strokeStyle = css("--line"); gg.lineWidth = 1; gg.beginPath(); gg.moveTo(L, TP); gg.lineTo(L, B); gg.lineTo(R, B); gg.stroke();
+  gg.fillStyle = css("--muted"); gg.font = "11px " + css("--mono"); for (const t of [-10, -5, 0, 5, 10]) gg.fillText(t, X(t) - 6, B + 14); gg.fillText("weight →", R - 52, B + 26); gg.fillText(emax.toFixed(2), 2, TP + 8); gg.fillText(emin.toFixed(2), 2, B);
   gg.strokeStyle = css("--back"); gg.lineWidth = 2.5; gg.beginPath(); pts.forEach(([ww, e], k) => k ? gg.lineTo(X(ww), Y(e)) : gg.moveTo(X(ww), Y(e))); gg.stroke();
-  const wc = Math.max(lo, Math.min(hi, w)); gg.save(); gg.beginPath(); gg.rect(L, T, R - L, B - T); gg.clip();
+  const wc = Math.max(lo, Math.min(hi, w)); gg.save(); gg.beginPath(); gg.rect(L, TP, R - L, B - TP); gg.clip();
   gg.strokeStyle = css("--right"); gg.lineWidth = 2; gg.beginPath(); gg.moveTo(X(wc - 2.5), Y(E - 2.5 * slope)); gg.lineTo(X(wc + 2.5), Y(E + 2.5 * slope)); gg.stroke(); gg.restore();
   gg.fillStyle = css("--ink"); gg.beginPath(); gg.arc(X(wc), Y(E), 6, 0, 7); gg.fill();
-  gg.strokeStyle = css("--edge"); gg.setLineDash([3, 3]); gg.beginPath(); gg.moveTo(X(S1.start), T); gg.lineTo(X(S1.start), B); gg.stroke(); gg.setLineDash([]);
-  gg.fillStyle = css("--muted"); gg.fillText("start", X(S1.start) + 3, T + 10);
+  gg.strokeStyle = css("--edge"); gg.setLineDash([3, 3]); gg.beginPath(); gg.moveTo(X(S1.start), TP); gg.lineTo(X(S1.start), B); gg.stroke(); gg.setLineDash([]);
+  gg.fillStyle = css("--muted"); gg.fillText("start", X(S1.start) + 3, TP + 10);
 }
 $("s1reset").addEventListener("click", () => { S1.net.W2[LA()][S1.i] = S1.start; drawS1(); });
 
