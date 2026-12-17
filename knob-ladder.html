@@ -69,6 +69,10 @@ canvas{display:block}
 .stage .intro{max-width:95ch;margin:10px 0}
 .try{border-left:4px solid var(--right);background:color-mix(in srgb,var(--right) 8%,transparent);padding:8px 12px;border-radius:0 8px 8px 0;margin:10px 0;max-width:95ch}
 .try ol{margin:4px 0 0;padding-left:20px}
+.job{border:2px solid var(--ink);border-radius:10px;padding:10px 14px;margin:10px 0;max-width:95ch;display:flex;flex-direction:column;gap:6px}
+.job .goal{font-family:var(--display);font-stretch:75%;font-weight:800;font-size:1.15rem}
+.job .race{display:grid;grid-template-columns:auto minmax(80px,1fr) 52px;gap:4px 10px;align-items:center;font:600 .85rem var(--mono)}
+.job .race .obar{height:14px}
 .lesson{border-left:4px solid var(--ink);padding:8px 12px;margin:12px 0 0;max-width:95ch;font-weight:700}
 .next{margin-top:12px}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
@@ -208,6 +212,7 @@ canvas{display:block}
     <header><span class="num">2</span><div class="t"><h2>One node, all its knobs</h2><div class="sum">✓ Each knob's arrow is blame on total × the input it multiplies: bright input, big arrow; dim input, tiny arrow.</div></div><span class="knobs">7 of 460 knobs</span></header>
     <div class="body">
       <p class="intro" id="s2intro"></p>
+      <div class="job" id="s2job"></div>
       <div class="row chips" id="s2pick"></div>
       <div class="grid2" style="margin-top:10px">
         <div class="card"><div class="row" style="justify-content:space-between"><span class="lbl">This node's 6 weights and its bias</span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div><div class="dials" id="s2dials"></div>
@@ -693,6 +698,14 @@ function drawS2() {
   $("s2intro").innerHTML = `Now all 6 weights into output node <b>${j}</b> are knobs, plus its bias. They all share one <b>blame on total</b>, and each knob's arrow is that blame × the input it multiplies (the blue bar under it).`;
   $("s2eq").innerHTML = `output ${j} = <b>${p3(fw.o[j])}</b> (target ${t}) · blame = 2 × (${p3(fw.o[j])} − ${t}) = <span class="bl">${f3(g.blameO[j])}</span><br>blame on total = ${f3(g.blameO[j])} × ${p3(fw.o[j])} × (1 − ${p3(fw.o[j])}) = <span class="bl">${f3(g.botO[j])}</span><br>each knob's slope = <span class="bl">${f3(g.botO[j])}</span> × its input`;
   renderOuts($("s2outs"), fw.o, la, null, j);
+  // your job: which output to push, and which way
+  const gs = GA(), up = j === la, won = fw.o[la] > fw.o[gs];
+  const bar = (k, txt) => `<span>${txt}</span><span class="obar"><i style="width:${(fw.o[k] * 100).toFixed(1)}%;${k === la ? "" : "background:var(--back)"}"></i></span><span>${fw.o[k].toFixed(3)}</span>`;
+  $("s2job").innerHTML = `<span class="lbl">Your job</span>
+    <div class="goal">This is ${an(la)}, but the network says ${gs}. Make output ${la} beat output ${gs}.</div>
+    <div>You're working on <b>output ${j}</b> ${up ? `(the right answer). Its target is 1, so turn its knobs to push it <b style="color:var(--right)">up ↑</b>.` : `(the wrong guess). Its target is 0, so turn its knobs to push it <b style="color:var(--back)">down ↓</b>.`} The green arrows show which way each knob helps. ${up ? `You could also switch to output ${gs} and push it down.` : `You could also switch to output ${la} and push it up.`}</div>
+    <div class="race">${bar(la, `output ${la} (right)`)}${bar(gs, `output ${gs} (guess)`)}</div>
+    <div class="small">${won ? `<b style="color:var(--right)">✓ Output ${la} is winning: the network now reads it right.</b>` : `Output ${la} needs to get past ${fw.o[gs].toFixed(3)}. Gap: ${(fw.o[gs] - fw.o[la]).toFixed(3)}.`}</div>`;
 }
 $("s2step").addEventListener("click", () => {
   const la = LA(), j = s2node(), g = backward(S2.net, A(), la), from = S2.dials.map((_, k) => getS2(k));
