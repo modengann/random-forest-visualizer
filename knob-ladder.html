@@ -145,6 +145,7 @@ canvas{display:block}
         <div class="card" style="align-items:center">
           <span class="lbl" id="s1knobLbl">The weight</span>
           <div id="s1dial"></div>
+          <label class="small" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="s1learn"> Show one step of <code>learn</code></label>
           <div class="eq" id="s1eq"></div>
         </div>
         <div class="card"><span class="lbl">Total error vs. this one weight</span><canvas id="s1curve" width="420" height="230"></canvas><div class="small">The dot is where the knob is now. The green line's steepness is the weight's <b>slope</b>: how much the error moves when the weight moves.</div></div>
@@ -153,12 +154,19 @@ canvas{display:block}
         <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s1outs"></div></div>
         <div class="try"><b>Try it</b> (grab the knob and turn it, or scroll on it)
           <ol>
-            <li>Which way does the green arrow say to turn? Turn it that way. What happens to the error?</li>
-            <li>Turn the other way. Did the slope's sign tell the truth?</li>
-            <li>Keep turning the helpful way. Why does the slope fade toward 0? (Look at the output: what does the squash do near 1?)</li>
-            <li>Turn it until the guess flips to the right answer. Did any other output bar move? Why not? (Which outputs does this one weight feed?)</li>
-            <li>That fixed this digit with one big weight. What might a weight that big do to every <i>other</i> digit that lights up this hidden node? (Stage 5 comes back to this.)</li>
+            <li>Which way does the green arrow say to turn? Turn it a little that way, then a little the other way. Did the slope's sign tell the truth about the error?</li>
+            <li>Press <b>Reset</b>, then check <b>Show one step of learn</b>. How far would <code>learn</code> move this weight in one step? Why so little?</li>
+            <li>Now turn it the helpful way until the guess flips to the right answer. Did any other output bar move? Why not? (Which outputs does this one weight feed?)</li>
+            <li>Keep going. Why does the slope fade toward 0? (Look at the output: what does the squash do near 1?)</li>
+            <li>It looks fixed. But did it work for everything? Press <b>Check the other 400 digits</b> and explain what happened.</li>
           </ol></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="b go" id="s1check" hidden>Check the other 400 digits</button><span class="small" id="s1checkHint">The check unlocks once the network reads this digit right.</span></div>
+      <div class="card" id="s1reveal" hidden style="margin-top:8px">
+        <span class="lbl">Your knob, on all 400 validation digits</span>
+        <div id="s1revealText"></div>
+        <canvas id="s1tiles" width="640" height="222"></canvas>
+        <div class="small">One square per validation digit, in rows by its real label. Green = read right, red = read wrong. A yellow outline marks a digit your knob changed: <b>fixed</b> (now green) or <b>broken</b> (now red). It updates as you keep turning.</div>
       </div>
       <p class="lesson">A weight's slope = blame on its node's total × the input it multiplies. Its sign says which way to turn; its size says how much turning matters.</p>
       <div class="row next"><button class="b" id="s1reset">Reset this knob</button><button class="b primary" data-next="2">Done: unlock the whole node →</button></div>
@@ -387,6 +395,7 @@ function makeDial(parent, { size = 96, cap = "", onDrag }) {
     g.strokeStyle = d.value >= 0 ? css("--pos") : css("--neg"); g.beginPath(); g.arc(cx, cy, r, top + Math.min(0, a), top + Math.max(0, a)); g.stroke();
     if (d.from !== null && d.glow > 0.01) { const af = ANG(d.from); g.strokeStyle = hexA(css("--hl"), .9 * d.glow); g.lineWidth = 9; g.beginPath(); g.arc(cx, cy, r, top + Math.min(af, a), top + Math.max(af, a)); g.stroke(); }
     g.fillStyle = css("--panel"); g.strokeStyle = css("--edge"); g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, r - 7, 0, 2 * Math.PI); g.fill(); g.stroke();
+    if (d.ghost != null) { const ag = ANG(d.ghost); g.strokeStyle = css("--hl"); g.lineWidth = 4; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + (r - 9) * Math.sin(ag), cy - (r - 9) * Math.cos(ag)); g.stroke(); g.setLineDash([]); }
     g.strokeStyle = css("--ink"); g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + (r - 9) * Math.sin(a), cy - (r - 9) * Math.cos(a)); g.stroke();
     if (Math.abs(d.help) > 1e-9) {               // green arrow: the way to turn that shrinks the error
       const dir = d.help > 0 ? 1 : -1, span = (12 + 50 * Math.min(1, d.rel)) * Math.PI / 180, R = r + 9;
@@ -499,7 +508,8 @@ let S1 = {};
 function initS1() {
   const net = cloneNet(BASE), la = LA(), g = backward(net, A(), la);
   const i = g.gW2[la].map(Math.abs).indexOf(Math.max(...g.gW2[la].map(Math.abs)));   // the knob that matters most
-  S1 = { net, i, start: net.W2[la][i] };
+  S1 = { ...S1, net, i, start: net.W2[la][i], unlocked: false, revealed: false, before: VAL_X.map(v => guessOf(forward(BASE, v).o)) };
+  $("s1reveal").hidden = true; $("s1learn").checked = false;
   if (!S1.dial) { S1.dial = makeDial($("s1dial"), { size: 150, cap: "", onDrag: v => { S1.net.W2[LA()][S1.i] = Math.max(-12, Math.min(12, v)); drawS1(); } }); }
   const c = CASES[caseIdx], fw = forward(net, A());
   $("s1intro").innerHTML = `The network reads this <b>${la}</b> as a <b>${c.guess}</b>. Output node <b>${la}</b> should say 1 but says <b>${fw.o[la].toFixed(3)}</b>. Its total is a vote: each hidden node's output times a weight, plus a bias. One of those weights, the one connecting <b>hidden node ${i}</b> to <b>output node ${la}</b>, is now a knob you can turn. Every other number in the network is locked.`;
@@ -508,11 +518,13 @@ function initS1() {
 function drawS1() {
   if (!$("st1").classList.contains("open") && document.readyState === "complete" && S1.drawnOnce) return; S1.drawnOnce = true;
   const net = S1.net, la = LA(), i = S1.i, x = A(), g = backward(net, x, la), fw = g.fw, w = net.W2[la][i], slope = g.gW2[la][i];
-  S1.dial.value = w; S1.dial.help = -slope; S1.dial.rel = Math.min(1, Math.abs(slope) / .05); S1.dial.el.querySelector(".cap").innerHTML = `connects hidden node ${i}<br>to output node ${la}`; $("s1knobLbl").textContent = `The weight from hidden node ${i} to output node ${la}`; S1.dial.draw();
+  S1.dial.value = w; S1.dial.help = -slope; S1.dial.rel = Math.min(1, Math.abs(slope) / .05);
+  const showStep = $("s1learn").checked, wStep = w - STEP * slope;   // where one step of learn would put this weight
+  S1.dial.ghost = showStep ? wStep : null; S1.dial.el.querySelector(".cap").innerHTML = `connects hidden node ${i}<br>to output node ${la}`; $("s1knobLbl").textContent = `The weight from hidden node ${i} to output node ${la}`; S1.dial.draw();
   // hidden bars
   { const c = $("s1hidden"), gg = fitCanvas(c), W = c._w; fw.h.forEach((h, k) => { const y = 8 + k * 31; gg.fillStyle = k === i ? css("--hl") : "transparent"; gg.fillRect(0, y - 4, W, 28); gg.fillStyle = css("--ink"); gg.font = "700 12px " + css("--mono"); gg.fillText(`h${k}`, 4, y + 14); gg.fillStyle = css("--chip"); gg.fillRect(34, y + 3, W - 90, 14); gg.fillStyle = css("--fwd"); gg.fillRect(34, y + 3, (W - 90) * h, 14); gg.fillStyle = css("--ink"); gg.fillText(h.toFixed(3), W - 50, y + 14); }); }
   const z = fw.z2[la], rest = z - w * fw.h[i], o = fw.o[la], E = errorOf(fw.o, la);
-  $("s1eq").innerHTML = `<div class="ln">${T(f3(rest), "other votes")}<span class="op">+</span>${T(f3(w), `weight h${i}→${la}`, "w")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(z), "total")}<span class="op">→</span>${T("<b>" + p3(o) + "</b>", "output " + la)}</div><div class="ln">${T(E.toFixed(4), "error", "bl")}</div><div class="ln">${T(f3(g.botO[la]), "blame on total", "bl")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(slope), "this weight's slope", "s")}</div>${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
+  $("s1eq").innerHTML = `<div class="ln">${T(f3(rest), "other votes")}<span class="op">+</span>${T(f3(w), `weight h${i}→${la}`, "w")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(z), "total")}<span class="op">→</span>${T("<b>" + p3(o) + "</b>", "output " + la)}</div><div class="ln">${T(E.toFixed(4), "error", "bl")}</div><div class="ln">${T(f3(g.botO[la]), "blame on total", "bl")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(slope), "this weight's slope", "s")}</div>${showStep ? `<div class="ln" style="color:var(--hl)">${T(f3(w), "weight now")}<span class="op">−</span>${T(STEP, "step")}<span class="op">×</span>${T(f3(slope), "slope")}<span class="op">=</span>${T("<b>" + f3(wStep) + "</b>", "after one step")}<span class="op small">(a move of ${f3(wStep - w)}: the dashed yellow line)</span></div>` : ""}${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
   renderOuts($("s1outs"), fw.o, la, null, la);
   // error curve vs this weight
   const c = $("s1curve"), gg = fitCanvas(c), W = c._w, H = c._h, L = 44, R = W - 10, TP = 10, B = H - 30, lo = -10, hi = 10;
@@ -525,10 +537,46 @@ function drawS1() {
   gg.strokeStyle = css("--back"); gg.lineWidth = 2.5; gg.beginPath(); pts.forEach(([ww, e], k) => k ? gg.lineTo(X(ww), Y(e)) : gg.moveTo(X(ww), Y(e))); gg.stroke();
   const wc = Math.max(lo, Math.min(hi, w)); gg.save(); gg.beginPath(); gg.rect(L, TP, R - L, B - TP); gg.clip();
   gg.strokeStyle = css("--right"); gg.lineWidth = 2; gg.beginPath(); gg.moveTo(X(wc - 2.5), Y(E - 2.5 * slope)); gg.lineTo(X(wc + 2.5), Y(E + 2.5 * slope)); gg.stroke(); gg.restore();
+  if (showStep && wStep >= lo && wStep <= hi) { gg.strokeStyle = css("--hl"); gg.lineWidth = 2; gg.setLineDash([4, 3]); gg.beginPath(); gg.moveTo(X(wStep), TP); gg.lineTo(X(wStep), B); gg.stroke(); gg.setLineDash([]); gg.fillStyle = css("--hl"); gg.beginPath(); gg.arc(X(wStep), Y(Ew(wStep)), 5, 0, 7); gg.fill();
+    gg.font = "700 11px " + css("--mono"); const lab = `one step of learn: ${f3(wStep - w)}`, tw = gg.measureText(lab).width, lx = Math.min(R - tw - 2, X(wStep) + 8), ly = B - 8;
+    gg.fillStyle = css("--panel"); gg.fillRect(lx - 3, ly - 11, tw + 6, 15); gg.fillStyle = css("--hl"); gg.fillText(lab, lx, ly); }
   gg.fillStyle = css("--ink"); gg.beginPath(); gg.arc(X(wc), Y(E), 6, 0, 7); gg.fill();
   gg.strokeStyle = css("--edge"); gg.setLineDash([3, 3]); gg.beginPath(); gg.moveTo(X(S1.start), TP); gg.lineTo(X(S1.start), B); gg.stroke(); gg.setLineDash([]);
   gg.fillStyle = css("--muted"); gg.fillText("start", X(S1.start) + 3, TP + 10);
+  // the check: unlocks once this digit is read right, then stays live
+  const right = guessOf(fw.o) === la;
+  if (right) S1.unlocked = true;
+  $("s1check").hidden = !S1.unlocked; $("s1checkHint").hidden = S1.unlocked;
+  if (S1.revealed) drawS1Reveal();
 }
+function drawS1Reveal() {
+  const la = LA(), before = S1.before, now = VAL_X.map(v => guessOf(forward(S1.net, v).o));
+  let fixed = 0, broken = 0, calledBefore = 0, calledNow = 0, realNow = 0;
+  now.forEach((g, n) => { const y = VAL_Y[n], wasR = before[n] === y, isR = g === y; if (!wasR && isR) fixed++; if (wasR && !isR) broken++; if (before[n] === la) calledBefore++; if (g === la) { calledNow++; if (y === la) realNow++; } });
+  const accB = before.filter((g, n) => g === VAL_Y[n]).length, accN = now.filter((g, n) => g === VAL_Y[n]).length;
+  $("s1revealText").innerHTML = `<div class="ln" style="display:flex;flex-wrap:wrap;gap:6px 22px">
+    <span class="stat"><span class="lbl">digits called "${la}"</span><b>${calledBefore} → ${calledNow}</b></span>
+    <span class="stat"><span class="lbl">of those, really ${la}s</span><b>${realNow}</b></span>
+    <span class="stat"><span class="lbl">fixed by your knob</span><b style="color:var(--right)">${fixed}</b></span>
+    <span class="stat"><span class="lbl">broken by your knob</span><b style="color:var(--back)">${broken}</b></span>
+    <span class="stat"><span class="lbl">right overall</span><b>${accB} → ${accN} of 400</b></span></div>
+    <p style="margin:6px 0 0">${broken > fixed ? `Your knob fixed this digit${fixed > 1 ? ` and ${fixed - 1} others` : ""}, but broke <b>${broken}</b> that were right before. Hidden node ${S1.i} lights up for lots of digits, so a big weight from it to output ${la} pushes all of them toward "${la}".` : `So far your knob has fixed more than it broke. Keep turning and watch what happens.`}</p>`;
+  const c = $("s1tiles"), gg = fitCanvas(c), W = c._w, s = 11, gap = 2, rows = Array.from({ length: 10 }, () => []);
+  VAL_Y.forEach((y, n) => rows[y].push(n));
+  gg.font = "700 11px " + css("--mono");
+  rows.forEach((ns, y) => {
+    const yy = 2 + y * (s + 11);
+    gg.fillStyle = css("--ink"); gg.fillText(y, 0, yy + s - 1);
+    ns.forEach((n, k) => {
+      const xx = 16 + k * (s + gap); if (xx + s > W) return;
+      const isR = now[n] === VAL_Y[n], changed = (before[n] === VAL_Y[n]) !== isR;
+      gg.fillStyle = isR ? css("--right") : css("--back"); gg.globalAlpha = changed ? 1 : .45; gg.fillRect(xx, yy, s, s); gg.globalAlpha = 1;
+      if (changed) { gg.strokeStyle = css("--hl"); gg.lineWidth = 2.5; gg.strokeRect(xx - 1, yy - 1, s + 2, s + 2); }
+    });
+  });
+}
+$("s1learn").addEventListener("change", drawS1);
+$("s1check").addEventListener("click", () => { S1.revealed = true; $("s1reveal").hidden = false; drawS1Reveal(); $("s1reveal").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
 $("s1reset").addEventListener("click", () => { S1.net.W2[LA()][S1.i] = S1.start; drawS1(); });
 
 // ================= Stage 2: one node, all its knobs =================
