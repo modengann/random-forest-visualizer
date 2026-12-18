@@ -123,6 +123,7 @@ pre .k{color:#ffd24a}
     <div class="fig">
       <canvas id="c1" width="640" height="250"></canvas>
       <label class="row" style="margin-top:6px"><span class="mono" style="min-width:12ch">pretend output</span><input type="range" id="o1" min="0" max="1" step="0.001" aria-label="Pretend output"></label>
+      <div class="row" style="margin-top:6px"><button class="b" id="reset1">↺ Reset</button></div>
       <div class="read" id="r1"></div>
     </div>
     <p class="small" style="color:var(--muted)">This is only node 8's part of the error. The other nine output nodes add their own squared misses (their targets are 0).</p>
@@ -137,7 +138,7 @@ pre .k{color:#ffd24a}
     <p class="c">Blame is the derivative of the error with respect to output 8: the slope of the curve at this point. You can estimate it by nudging, (E(o + h) − E(o)) / h with a small h, or get it exactly with the power rule.</p>
     <div class="fig">
       <canvas id="c2" width="640" height="250"></canvas>
-      <div class="row" style="margin-top:6px"><button class="b go" id="nudge2">Nudge output 8 by +0.01</button><span class="seg" id="t2"><span class="mono" style="font-size:.85rem;align-self:center">target:</span><button data-t="1" class="on">1 (it's an 8)</button><button data-t="0">0 (pretend it isn't)</button></span></div>
+      <div class="row" style="margin-top:6px"><button class="b go" id="nudge2">Nudge output 8 by +0.01</button><span class="seg" id="t2"><span class="mono" style="font-size:.85rem;align-self:center">target:</span><button data-t="1" class="on">1 (it's an 8)</button><button data-t="0">0 (pretend it isn't)</button></span><button class="b" id="reset2">↺ Reset</button></div>
       <div class="read" id="r2"></div>
     </div>
     <div class="p"><p>The nudge works, but there's a shortcut for this curve: <b class="mono">blame = 2 × (output − target)</b>. Check it against the nudge above: they agree (the nudge is a hair off because 0.01 isn't infinitely small).</p></div>
@@ -154,7 +155,7 @@ pre .k{color:#ffd24a}
     <div class="fig">
       <canvas id="c3" width="640" height="260"></canvas>
       <label class="row" style="margin-top:6px"><span class="mono" style="min-width:12ch">pretend total</span><input type="range" id="z3" min="-6" max="6" step="0.01" aria-label="Pretend total"></label>
-      <div class="row" style="margin-top:6px"><button class="b go" id="nudge3">Nudge the total by +0.01</button><button class="b" id="back3">Back to node 8's real total</button></div>
+      <div class="row" style="margin-top:6px"><button class="b go" id="nudge3">Nudge the total by +0.01</button><button class="b" id="back3">↺ Reset to node 8's real total</button></div>
       <div class="read" id="r3"></div>
     </div>
     <p class="p">How responsive the dimmer is at a point is the <span class="term" data-c="Its calculus name is the <b>derivative of the sigmoid</b>. For the sigmoid it happens to equal output × (1 − output).">squash's steepness</span>. For this squash there's a shortcut: <b class="mono">steepness = output × (1 − output)</b>. That's why the code only needs the output it already saved.</p>
@@ -169,7 +170,7 @@ pre .k{color:#ffd24a}
     <p>We know two rates. Blame: <b>error per unit of output</b> (−1.695). Steepness: <b>output per unit of total</b> (0.129). We want <b>error per unit of total</b>, because the total is what the weights control. Follow one nudge through both steps:</p>
     <div class="fig">
       <div class="path" id="p4"></div>
-      <div class="row" style="justify-content:center;margin-top:6px"><button class="b go" id="nudge4">Nudge the total by +0.01</button></div>
+      <div class="row" style="justify-content:center;margin-top:6px"><button class="b go" id="nudge4">Nudge the total by +0.01</button><button class="b" id="reset4">↺ Reset</button></div>
       <div class="read" id="r4"></div>
     </div>
     <p class="p">The 0.01 cancels out, so you never need to nudge: just <span class="term" data-c="This is the <b>chain rule</b>: to get the slope through several steps, multiply the slope of each step.">multiply the rates</span>. It's the same move as turning dollars per minute into dollars per hour by multiplying by minutes per hour.</p>
@@ -186,7 +187,7 @@ pre .k{color:#ffd24a}
     <div class="fig">
       <div class="votes" id="votes5"></div>
       <div class="path" id="p5" style="margin-top:12px"></div>
-      <div class="row" style="justify-content:center;margin-top:6px"><button class="b go" id="nudge5">Nudge this weight by +0.01</button></div>
+      <div class="row" style="justify-content:center;margin-top:6px"><button class="b go" id="nudge5">Nudge this weight by +0.01</button><button class="b" id="reset5">↺ Reset</button></div>
       <div class="read" id="r5"></div>
     </div>
     <p>Every weight shares the same error per total (−0.219); only the activation changes. So all seven <span class="p"><span class="term" data-c="Each is the <b>derivative of the error with respect to that weight</b>. Together they're called the <b>gradient</b>.">weight slopes</span></span><span class="c">derivatives of the error with respect to each weight</span> come from one multiplication each:</p>
@@ -263,6 +264,7 @@ function draw1() {
   $("r1").innerHTML = `error = (${o1.toFixed(3)} − 1)² = <b class="bl">${E(o1, 1).toFixed(4)}</b>`;
 }
 $("o1").value = O0; $("o1").addEventListener("input", e => { o1 = +e.target.value; draw1(); });
+$("reset1").addEventListener("click", () => { o1 = O0; $("o1").value = O0; draw1(); });
 
 // ---- 2. blame = slope ----
 let t2 = 1, nudged2 = false;
@@ -279,6 +281,7 @@ function draw2() {
     + (t2 === 0 ? `<br>With target 0 the slope is positive: raising the output would make the error worse.` : "");
 }
 $("nudge2").addEventListener("click", () => { nudged2 = true; draw2(); $("r2").classList.remove("flash"); void $("r2").offsetWidth; $("r2").classList.add("flash"); });
+$("reset2").addEventListener("click", () => { nudged2 = false; t2 = 1; $("t2").querySelectorAll("button").forEach(q => q.classList.toggle("on", q.dataset.t === "1")); draw2(); });
 $("t2").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { t2 = +b.dataset.t; $("t2").querySelectorAll("button").forEach(q => q.classList.toggle("on", q === b)); draw2(); }));
 
 // ---- 3. the squash ----
@@ -309,7 +312,9 @@ const SLP = SL(O0), BLM = BL(O0, 1), BOT = BLM * SLP;
 $("p4").innerHTML = pathHTML(
   [{ label: "total", val: n3(Z0), id: "d4z" }, { label: "output 8", val: O0.toFixed(3), id: "d4o" }, { cls: "e", label: "error", val: E(O0, 1).toFixed(3), id: "d4e" }],
   [{ cap: "output per total", txt: "× " + SLP.toFixed(3) }, { cap: "error per output", txt: "× " + n3(BLM) }]);
-$("r4").innerHTML = "Press the button to send a +0.01 nudge along the path.";
+const R4 = "Press the button to send a +0.01 nudge along the path.";
+$("r4").innerHTML = R4;
+$("reset4").addEventListener("click", () => { ["d4z", "d4o", "d4e"].forEach(id => $(id).textContent = ""); $("r4").innerHTML = R4; });
 $("nudge4").addEventListener("click", () => {
   const dz = .01, dout = sig(Z0 + dz) - O0, de = E(sig(Z0 + dz), 1) - E(O0, 1);
   const show = (id, txt, ms) => setTimeout(() => { $(id).textContent = txt; $(id).parentElement.classList.remove("flash"); void $(id).offsetWidth; $(id).parentElement.classList.add("flash"); }, ms);
@@ -335,6 +340,7 @@ function draw5() {
   $("tab5").innerHTML = `<tr><th>weight</th><th>activation it multiplies</th><th>× error per total</th><th>= its slope</th><th>one step of learn (step 0.5)</th></tr>`
     + [...H.map((h, i) => [`w${i} (h${i} → 8)`, h, W[i], i]), ["bias", 1, B, 6]].map(([n, a, w0, i]) => `<tr class="${i === pick ? "pick" : ""}"><td>${n}</td><td>${a.toFixed(3)}</td><td>${n3(BOT)}</td><td class="bl">${s3(a * BOT)}</td><td>${n3(w0)} → ${n3(w0 - STEP * a * BOT)}</td></tr>`).join("");
 }
+$("reset5").addEventListener("click", () => { pick = H.indexOf(Math.max(...H)); draw5(); });
 $("nudge5").addEventListener("click", () => {
   const act = pick < 6 ? H[pick] : 1, dz = .01 * act, dout = sig(Z0 + dz) - O0, de = E(sig(Z0 + dz), 1) - E(O0, 1);
   const show = (id, txt, ms) => setTimeout(() => { $(id).textContent = txt; $(id).parentElement.classList.remove("flash"); void $(id).offsetWidth; $(id).parentElement.classList.add("flash"); }, ms);
