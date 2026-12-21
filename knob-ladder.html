@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knob Ladder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75,600;75,800&family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Idea: a ladder of five stages. Each stage unlocks more knobs (weights) on the SAME half-trained network,
+   starting with one knob and ending with all 460. Finished stages fold down to a one-line lesson.
+   Same color language as the other network pages: blue = forward, red = blame, teal/violet = weight pushes up/down,
+   green arrow = "turn this way to shrink the error". */
+:root{
+  --bg:#f3f1ec; --panel:#fffdf8; --ink:#1b1d24; --muted:#5d6170; --line:#d9d5cc; --edge:#8a8f9e; --chip:#ebe7df;
+  --fwd:#1f5bff; --back:#e5362d; --keep:#e0820b; --pos:#0e9384; --neg:#7b4bd1; --right:#1d9a3f; --hl:#f4b400;
+  --display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111318; --panel:#1a1d25; --ink:#eceef4; --muted:#a1a6b6; --line:#2e3340; --edge:#7c8296; --chip:#252a35;
+    --fwd:#5c8bff; --back:#ff5a4f; --keep:#ffa53a; --pos:#2cc3b0; --neg:#a582f0; --right:#3fcf6a; --hl:#ffd24a; color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+.wrap{max-width:1240px;margin:0 auto;padding:12px 16px 60px;display:flex;flex-direction:column;gap:12px}
+h1{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:clamp(2rem,4.5vw,3rem);line-height:.95;margin:0}
+h2{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:1.35rem;margin:0}
+h3{font-family:var(--display);font-weight:800;font-stretch:75%;font-size:1.05rem;margin:0}
+.lede{margin:6px 0 0;color:var(--muted);max-width:92ch}
+.big-idea{font-family:var(--display);font-stretch:75%;font-weight:800;font-size:1.25rem;margin:8px 0 0}
+.big-idea b{color:var(--back)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.controls{position:sticky;top:0;z-index:40;box-shadow:0 6px 16px rgba(0,0,0,.14);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button.b{font:inherit;font-weight:700;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:9px;padding:6px 11px;cursor:pointer}
+button.b:hover:not(:disabled){border-color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--right);color:#fff;border-color:var(--right)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--fwd);outline-offset:2px}
+input[type=number]{font:inherit;width:5.2em;color:var(--ink);background:var(--panel);border:1.5px solid var(--line);border-radius:9px;padding:5px 7px}
+.lbl{font-size:.8rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.stat{display:flex;flex-direction:column;line-height:1.1}
+.stat b{font:700 1.15rem var(--mono)}
+.err b{color:var(--back)}
+.small{font-size:.85rem;color:var(--muted)}
+canvas{display:block}
+.chips button{font:600 .85rem var(--body);border:1.5px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:3px 10px;cursor:pointer}
+.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* ladder */
+.stage{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.stage>header{display:flex;gap:12px;align-items:center;padding:10px 14px;cursor:pointer;user-select:none}
+.stage>header .num{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:800 1rem var(--mono);background:var(--chip);color:var(--muted)}
+.stage.open>header .num{background:var(--ink);color:var(--bg)}
+.stage.done>header .num{background:var(--right);color:#fff}
+.stage>header .t{flex:1;min-width:0}
+.stage>header .sum{color:var(--muted);font-size:.92rem}
+.stage>header .knobs{font:700 .8rem var(--mono);color:var(--muted);white-space:nowrap}
+.stage .body{display:none;padding:4px 14px 16px;border-top:1px solid var(--line)}
+.stage.open .body{display:block}
+.stage.open>header .sum{display:none}
+.stage .intro{max-width:95ch;margin:10px 0}
+.try{border-left:4px solid var(--right);background:color-mix(in srgb,var(--right) 8%,transparent);padding:8px 12px;border-radius:0 8px 8px 0;margin:10px 0;max-width:95ch}
+.try ol{margin:4px 0 0;padding-left:20px}
+.job{border:2px solid var(--ink);border-radius:10px;padding:10px 14px;margin:10px 0;max-width:95ch;display:flex;flex-direction:column;gap:6px}
+.job .goal{font-family:var(--display);font-stretch:75%;font-weight:800;font-size:1.15rem}
+.job .race{display:grid;grid-template-columns:auto minmax(80px,1fr) 52px;gap:4px 10px;align-items:center;font:600 .85rem var(--mono)}
+.job .race .obar{height:14px}
+.lesson{border-left:4px solid var(--ink);padding:8px 12px;margin:12px 0 0;max-width:95ch;font-weight:700}
+.next{margin-top:12px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.grid3{display:grid;grid-template-columns:auto minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:900px){.grid2,.grid3{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.eq{font:500 .9rem var(--mono);background:var(--bg);border-radius:8px;padding:8px 10px;line-height:1.9;overflow-x:auto}
+.eq .w{color:var(--hl);font-weight:700}
+.eq .s{color:var(--right);font-weight:700}
+.eq .bl{color:var(--back);font-weight:700}
+.term{display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;line-height:1.15;margin:0 1px}
+.term small{font:600 .66rem var(--body);color:var(--muted);white-space:nowrap}
+.eq .ln{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 6px;margin:2px 0 8px}
+.eq .op{padding-top:1px}
+
+/* outputs */
+.outs{display:flex;flex-direction:column;gap:2px}
+.orow{display:grid;grid-template-columns:16px minmax(60px,1fr) 46px;gap:6px;align-items:center;font:500 .82rem var(--mono);padding:1px 4px;border-radius:5px}
+.orow .d{font-weight:800}
+.orow.label{background:color-mix(in srgb,var(--right) 14%,transparent)}
+.orow.guess .d{text-decoration:underline 2px}
+.obar{position:relative;height:12px;background:var(--chip);border-radius:3px}
+.obar i{position:absolute;left:0;top:0;bottom:0;background:var(--fwd);border-radius:3px}
+.obar u{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);opacity:.35}
+.obar s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--hl)}
+.orow.focus{outline:2px solid var(--hl)}
+.vrow{display:grid;grid-template-columns:34px minmax(70px,1fr) 14px minmax(140px,1.3fr) 14px minmax(160px,1.6fr) 112px;gap:6px 8px;align-items:center;padding:4px 2px;border-bottom:1px solid var(--line);font:500 .85rem var(--mono)}
+.vrow.vhead{border-bottom:2px solid var(--line)}
+.vrow b{font-weight:800}
+.vrow.top{background:color-mix(in srgb,var(--hl) 18%,transparent)}
+.vrow input[type=range]{width:100%;margin:0}
+.abar{position:relative;height:14px;background:var(--chip);border-radius:3px}.abar i{position:absolute;left:0;top:0;bottom:0;background:var(--fwd);border-radius:3px}
+.vbar{position:relative;height:16px;background:var(--chip);border-radius:3px}
+.vbar .z{position:absolute;left:50%;top:-2px;bottom:-2px;width:1.5px;background:var(--edge)}
+.vbar i{position:absolute;top:2px;bottom:2px;border-radius:2px}
+.vbar u{position:absolute;top:0;bottom:0;border:1.5px dashed var(--edge);border-radius:2px}
+.vnum{display:flex;justify-content:space-between;gap:6px}
+@media (max-width:760px){.vrow{grid-template-columns:30px minmax(50px,1fr) minmax(100px,1.4fr);}.vrow>:nth-child(3),.vrow>:nth-child(5),.vrow>:nth-child(7){display:none}.vrow>:nth-child(6){grid-column:1/-1}}
+.dials{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:flex-start}
+.dial{display:flex;flex-direction:column;align-items:center;gap:2px;touch-action:none}
+.dial canvas{cursor:grab}.dial canvas:active{cursor:grabbing}
+.dial .v{font:700 .85rem var(--mono)}
+.dial .cap{font-size:.78rem;color:var(--muted);text-align:center;max-width:110px;line-height:1.2}
+.hbar{height:6px;width:70px;background:var(--chip);border-radius:3px;overflow:hidden}
+.hbar i{display:block;height:100%;background:var(--fwd)}
+.hbar.k i{background:var(--keep)}
+.verdict{font:700 .72rem var(--body);border-radius:999px;padding:1px 7px;margin-top:2px;display:inline-block}
+.verdict.good{background:color-mix(in srgb,var(--right) 18%,transparent);color:var(--right)}
+.verdict.bad{background:color-mix(in srgb,var(--back) 14%,transparent);color:var(--back)}
+.verdict.meh{background:var(--chip);color:var(--muted)}
+.forest{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start}
+.forest .card{padding:6px;gap:3px;flex:none}
+.tip{font:500 .85rem var(--mono);min-height:1.5em;color:var(--muted)}
+.slider{width:100%}
+.flash{animation:flash 1s ease-out}
+@keyframes flash{from{background:color-mix(in srgb,var(--hl) 40%,transparent)}to{background:transparent}}
+</style>
+</head>
+<body>
+<a href="index.html" class="home-link" style="display:inline-block;margin:10px 16px 0;font:600 14px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:inherit;opacity:.75;text-decoration:none">&larr; All visualizers</a>
+<div class="wrap">
+  <header>
+    <h1>Knob Ladder</h1>
+    <p class="lede">Every weight in a network is a knob. This one has 460. Below is a half-trained network (64 pixels → 6 hidden → 10 outputs, the same as your notebook) that reads one digit wrong. Climb the ladder: Stage 0 shows where one output's total comes from, then each stage unlocks more knobs, until you're facing all of them.</p>
+    <p class="big-idea">Blame is <b>how much the error moves when this moves.</b></p>
+  </header>
+
+  <section class="panel controls" aria-label="Network and digit">
+    <div class="row">
+      <span class="lbl">Wrong digit</span>
+      <button class="b" id="prevCase" aria-label="Previous wrong digit">◀</button>
+      <canvas id="caseDigit" width="40" height="40" aria-hidden="true"></canvas>
+      <span id="caseText" class="mono"></span>
+      <button class="b" id="nextCase" aria-label="Next wrong digit">▶</button>
+    </div>
+    <div class="row small" id="netText"></div>
+  </section>
+
+  <!-- ===== Stage 0 ===== -->
+  <section class="stage" id="st0" data-n="0">
+    <header><span class="num">0</span><div class="t"><h2>Where the total comes from</h2><div class="sum">✓ Each weight's leverage is the activation it multiplies: a loud input, a big effect.</div></div><span class="knobs">6 of 460 knobs</span></header>
+    <div class="body">
+      <p class="intro" id="s0intro"></p>
+      <div class="card">
+        <div class="vrow vhead"><span></span><span class="lbl">activation (locked)</span><span></span><span class="lbl">weight (slide it)</span><span></span><span class="lbl">vote = activation × weight</span><span class="lbl" title="what +0.1 on this weight would do to the output">+0.1 on this weight</span></div>
+        <div id="s0rows"></div>
+        <div class="vrow" id="s0biasRow"></div>
+        <div class="eq" id="s0sum" style="margin-top:8px"></div>
+      </div>
+      <div class="try"><b>Try it</b>
+        <ol>
+          <li>Which votes are arguing <i>against</i> this being <span class="s0an"></span>? Which one argues hardest, and is that because of its weight or its activation?</li>
+          <li>One at a time, slide each weight up by about +1, watch output <span class="s0la"></span>, then press Reset. Which one moved it most? Why that one? (Look at the activation column.)</li>
+          <li>Slide h2's weight all the way from −4 to +4. Why does its vote barely change?</li>
+          <li>Now make the network read this digit right. Which sliders did you need?</li>
+        </ol></div>
+      <p class="lesson">A weight changes the total by (its activation) × (how far you slide it). So the weight on the loudest input has the most leverage. Stage 1 locks the other five and looks at just that one.</p>
+      <div class="row next"><button class="b" id="s0reset">Reset</button><button class="b primary" data-next="1">Done: focus on the weight with the most leverage →</button></div>
+    </div>
+  </section>
+
+  <!-- ===== Stage 1 ===== -->
+  <section class="stage" id="st1" data-n="1">
+    <header><span class="num">1</span><div class="t"><h2>One knob</h2><div class="sum">✓ A weight's slope says which way to turn it, and the slope fades as the output flattens out.</div></div><span class="knobs">1 of 460 knobs</span></header>
+    <div class="body">
+      <p class="intro" id="s1intro"></p>
+      <div class="grid3">
+        <div class="card"><span class="lbl">The 6 hidden outputs (locked)</span><canvas id="s1hidden" width="190" height="200"></canvas></div>
+        <div class="card" style="align-items:center">
+          <span class="lbl" id="s1knobLbl">The weight</span>
+          <div id="s1dial"></div>
+          <label class="small" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="s1learn"> Show one step of <code>learn</code></label>
+          <div class="eq" id="s1eq"></div>
+        </div>
+        <div class="card"><span class="lbl">Total error vs. this one weight</span><canvas id="s1curve" width="420" height="230"></canvas><div class="small">The dot is where the knob is now. The green line's steepness is the weight's <b>slope</b>: how much the error moves when the weight moves.</div></div>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s1outs"></div></div>
+        <div class="try"><b>Try it</b> (grab the knob and turn it, or scroll on it)
+          <ol>
+            <li>Which way does the green arrow say to turn? Turn it a little that way, then a little the other way. Did the slope's sign tell the truth about the error?</li>
+            <li>Press <b>Reset</b>, then check <b>Show one step of learn</b>. How far would <code>learn</code> move this weight in one step? Why so little?</li>
+            <li>Now turn it the helpful way until the guess flips to the right answer. Did any other output bar move? Why not? (Which outputs does this one weight feed?)</li>
+            <li>Keep going. Why does the slope fade toward 0? (Look at the output: what does the squash do near 1?)</li>
+            <li>It looks fixed. But did it work for everything? Press <b>Check the other 400 digits</b> and explain what happened.</li>
+          </ol></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="b go" id="s1check" hidden>Check the other 400 digits</button><span class="small" id="s1checkHint">The check unlocks once the network reads this digit right.</span></div>
+      <div class="card" id="s1reveal" hidden style="margin-top:8px">
+        <span class="lbl">Your knob, on all 400 validation digits</span>
+        <div id="s1revealText"></div>
+        <canvas id="s1tiles" width="640" height="222"></canvas>
+        <div class="small">One square per validation digit, in rows by its real label. Green = read right, red = read wrong. A yellow outline marks a digit your knob changed: <b>fixed</b> (now green) or <b>broken</b> (now red). It updates as you keep turning.</div>
+      </div>
+      <p class="lesson">A weight's slope = blame on its node's total × the input it multiplies. Its sign says which way to turn; its size says how much turning matters.</p>
+      <div class="row next"><button class="b" id="s1reset">Reset this knob</button><button class="b primary" data-next="2">Done: unlock the whole node →</button></div>
+    </div>
+  </section>
+
+  <!-- ===== Stage 2 ===== -->
+  <section class="stage" id="st2" data-n="2">
+    <header><span class="num">2</span><div class="t"><h2>One node, two digits</h2><div class="sum">✓ One set of knobs has to serve every digit. A knob can only tell two digits apart if its input is different for them.</div></div><span class="knobs">7 of 460 knobs</span></header>
+    <div class="body">
+      <p class="intro" id="s2intro"></p>
+      <div class="job" id="s2job"></div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="card" id="s2panel" style="border-width:2px;border-color:var(--fwd)">
+          <div class="row" style="justify-content:space-between"><span class="lbl" id="s2panelLbl"></span><button class="b" id="s2resetTop">↺ Reset all knobs</button></div>
+          <div class="small">Two arrows on each knob: <b style="color:var(--right)">green</b> = the way that helps the <span class="s2la"></span>, <b style="color:var(--keep)">orange</b> = the way that protects the <span class="s2lb"></span>. Under each knob: how brightly its hidden node fires for each digit.</div>
+          <div class="dials" id="s2dials"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="card"><div class="row"><canvas id="s2dA" width="44" height="44"></canvas><div><span class="lbl">Fix this one</span><div class="mono" id="s2A"></div></div></div><div class="outs" id="s2outsA"></div></div>
+          <div class="card"><div class="row"><canvas id="s2dB" width="44" height="44"></canvas><div><span class="lbl">Don't break this one</span><div class="mono" id="s2B"></div></div></div><div class="outs" id="s2outsB"></div></div>
+        </div>
+      </div>
+      <div class="try"><b>Try it</b>
+        <ol>
+          <li>Look at the knob with the most leverage from Stage 0 (<span class="s2top"></span>). Turn it up until the <span class="s2la"></span> is fixed. What happened to the <span class="s2lb"></span>? Look at the two activation bars under that knob: why?</li>
+          <li>Reset. Find the knob whose hidden node <b>fires more for the <span class="s2la"></span></b>. Turn it up. What happens to each digit this time? Then try the one that fires more for the <span class="s2lb"></span>: which way should it go?</li>
+          <li>Fix the <span class="s2la"></span> without breaking the <span class="s2lb"></span>. Which knobs did you use? Which did you leave alone, and why?</li>
+          <li>Reset, then press <b>One step of learn on both digits</b> a few times. Which knobs did <code>learn</code> move most? Did it pick the same knobs you did?</li>
+        </ol></div>
+      <p class="lesson">Every digit goes through the same knobs. Turning a knob changes output <span class="s2la"></span> by (its activation) for each digit, so a knob can only help one digit without hurting the other if its hidden node fires differently for them. <code>learn</code> adds up every digit's arrows, and that sum is the trade-off.</p>
+      <div class="row next"><button class="b go" id="s2step">One step of learn on both digits</button><button class="b" id="s2reset">↺ Reset all knobs</button><button class="b primary" data-next="3">Done: is the layer before to blame? →</button></div>
+    </div>
+  </section>
+
+  <!-- ===== Stage 3 ===== -->
+  <section class="stage" id="st3" data-n="3">
+    <header><span class="num">3</span><div class="t"><h2>Is the layer before to blame?</h2><div class="sum">✓ A hidden node feeds all 10 outputs, so its blame is a vote: 10 slices, added up.</div></div><span class="knobs">+ what-if on 1 hidden node</span></header>
+    <div class="body">
+      <p class="intro">Go back one layer. A hidden node's output goes to <b>all 10</b> output nodes, so nudging it moves every output at once. Some get better, some get worse. Pick a hidden node and pretend its output were different. <span class="small">(Make-believe: really a hidden node's output is decided by its inputs. That's stage 4.)</span></p>
+      <div class="row chips" id="s3pick"></div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="card">
+          <span class="lbl">What if hidden node <span id="s3name"></span>'s output were…</span>
+          <input type="range" class="slider" id="s3slider" min="0" max="1" step="0.001" aria-label="Pretend hidden output">
+          <div class="row mono"><span>real: <b id="s3real"></b></span><span>pretend: <b id="s3fake"></b></span><button class="b" id="s3back">Back to real</button></div>
+          <span class="lbl" style="margin-top:8px">Its blame: one slice from each output node</span>
+          <canvas id="s3slices" width="520" height="250"></canvas>
+          <div class="eq" id="s3test"></div>
+        </div>
+        <div class="card"><span class="lbl">All 10 outputs (gray tick = before your nudge)</span><div class="outs" id="s3outs"></div></div>
+      </div>
+      <div class="try"><b>Try it</b>
+        <ol>
+          <li>Pick the hidden node with the biggest blame bar. Which output nodes give it the biggest slices? Do any slices disagree (point the other way)?</li>
+          <li>Nudge it a little, the way the blame says to. Compare <b>predicted</b> with <b>actual</b> change in error. Now nudge it a lot. Why does the prediction drift?</li>
+          <li>Find a nudge that helps the right answer but hurts another output. That's the vote.</li>
+        </ol></div>
+      <p class="lesson">Blame for a hidden node = the shares sent back by all 10 output nodes, added up (the <code>total</code> bucket in <code>train_one</code>). It predicts how the error moves for a small nudge.</p>
+      <div class="row next"><button class="b primary" data-next="4">Done: unlock this hidden node's own knobs →</button></div>
+    </div>
+  </section>
+
+  <!-- ===== Stage 4 ===== -->
+  <section class="stage" id="st4" data-n="4">
+    <header><span class="num">4</span><div class="t"><h2>The hidden node's own knobs</h2><div class="sum">✓ Only inked pixels' knobs do anything, and this node's change ripples out to all 10 outputs: blame two layers deep.</div></div><span class="knobs">65 of 460 knobs</span></header>
+    <div class="body">
+      <p class="intro">Now make it real: the hidden node's output comes from its 64 pixel weights and its bias. Each square below is a knob for the pixel in the same spot. Grab a square and turn it around its center, like a dial. Faded squares sit on blank pixels.</p>
+      <div class="row chips" id="s4pick"></div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="card">
+          <span class="lbl">Hidden node <span id="s4name"></span>: 64 pixel knobs + bias</span>
+          <div class="row" style="align-items:flex-start;gap:16px;flex-wrap:wrap"><canvas id="s4grid" width="360" height="360" style="touch-action:none"></canvas>
+            <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">The digit</span><canvas id="s4digit" width="110" height="110"></canvas><div id="s4bias"></div></div></div>
+          <div class="tip" id="s4tip">Hover a square, or grab it and turn.</div>
+          <div class="eq" id="s4eq"></div>
+        </div>
+        <div class="card"><span class="lbl">All 10 outputs</span><div class="outs" id="s4outs"></div></div>
+      </div>
+      <div class="try"><b>Try it</b>
+        <ol>
+          <li>Drag a faded (blank-pixel) knob as far as you like. What happens? Why?</li>
+          <li>Find the knob with the biggest arrow. Is its pixel dark or light?</li>
+          <li>Press <b>Turn all 65 by their arrows</b>. Watch the hidden output, then the 10 outputs.</li>
+        </ol></div>
+      <p class="lesson">A pixel weight's slope = this node's blame on total × the pixel. Blank pixel, zero slope. And because this node feeds every output, fixing it changes all 10 at once.</p>
+      <div class="row next"><button class="b go" id="s4step">Turn all 65 by their arrows</button><button class="b" id="s4reset">Reset</button><button class="b primary" data-next="5">Done: unlock all 460 →</button></div>
+    </div>
+  </section>
+
+  <!-- ===== Stage 5 ===== -->
+  <section class="stage" id="st5" data-n="5">
+    <header><span class="num">5</span><div class="t"><h2>The forest</h2><div class="sum">✓ Backprop works out every knob's arrow at once, from one error.</div></div><span class="knobs">460 of 460 knobs</span></header>
+    <div class="body">
+      <p class="intro"><b>Challenge:</b> every knob is unlocked. Fix the wrong digit by hand, <b>without breaking</b> the digit beside it (<span id="s5rivalLbl"></span> the network already reads right). Drag any square. Then let <code>learn</code> try.</p>
+      <div class="grid2">
+        <div class="card"><div class="row"><canvas id="s5dA" width="56" height="56"></canvas><div><span class="lbl">Digit to fix</span><div class="mono" id="s5A"></div></div></div><div class="outs" id="s5outsA"></div></div>
+        <div class="card"><div class="row"><canvas id="s5dB" width="56" height="56"></canvas><div><span class="lbl">Don't break this one</span><div class="mono" id="s5B"></div></div></div><div class="outs" id="s5outsB"></div></div>
+      </div>
+      <div class="row" style="margin:12px 0 6px">
+        <button class="b go" id="s5one">Let learn do it: one step</button>
+        <button class="b go" id="s5run">▶ Keep learning</button>
+        <button class="b" id="s5reset">Reset the forest</button>
+        <span class="stat err"><span class="lbl">Error, both digits</span><b id="s5err"></b></span>
+        <span class="stat"><span class="lbl">Knobs you turned</span><b id="s5hand">0</b></span>
+        <span class="stat"><span class="lbl">Steps of learn</span><b id="s5steps">0</b></span>
+        <span class="stat"><span class="lbl">All 400 validation digits</span><b id="s5val"></b></span>
+      </div>
+      <div class="tip" id="s5tip">Hover any square, or grab one and turn it. Green wedges point the way that shrinks the error on the digit to fix.</div>
+      <div class="forest" id="s5forest"></div>
+      <p class="intro" id="s5payoff" hidden><b>What just happened:</b> one step of <code>train_one</code> worked out an arrow for <b>every one of the 460 knobs</b>, starting from a single error, and turned them all at once. That's backprop: not magic, just a fast way to get every knob's arrow. <span id="s5twist" hidden>Now look at the validation score: it has dropped. Training on only these two digits fixed them and broke others. That's why <code>train</code> uses all 1,000, shuffled.</span></p>
+      <p class="lesson">Backprop is a fast way to work out every knob's arrow at once, starting from one error.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+const DATA = {"trainPix": "aafnqqgaaamgenjaaaaabpdaaaackncaacmqqmfaabgjlaaaaaapbaaaaaglaaaaaabgmqjaaakpknjaaacbaocaaaagmqpaaafqqohaaadgpaaaaaahjaaaaaalcaaaaakppleaabkfhqkaaaabooaaaaalnaaaaaafqfaaaaabkoaaaaachpdaaaglqiaaaafpncaaabplinaaafoaaofaajqbahjaajnaafoaagqcafpaacolfomaaafpqpdaaaacpfaaaacekmaaadpokiaaaipbleaaabipqaaaaaagqmbaaaaeopeaaaacolaaaakpgaaaacqoqhaaaeqifqbaafmaamiaaijaamiaafmabpdaaenemnaaaajqneaaaajqpdaaagqlkmaaahpbbpfaadqgjqjaaaflnokaaaaaakkaaaaaanlaaakqqpgaaaaplaaaaagqqcaaaakqqbaaacqqqdaaahqqoaaaaadpkaaaaaaphaaaaaaoeaaaaaipjaaaabqkqjaaacgcqqbaadjjqoaaaahfmfaaaaaahmbaaaaacqeaaajnmkbaaabklcaaaammipeaaglabmhaaeqhpmaaaafppdaaaaaohoaaaaemhkaaaabqqdaaaaflqqfaadplkqeaaaeakoaaaahpqqmaaajqoebaaabohaaaaaeqeaaaaaiqaaaaacnqeaaaammmpaaaafchoaaaaadpphaaaaemmqdaaaaaaphaadqijqgaablmojaaaaepeaaaaajqcaaaaaqkaaaaagqdaaaaakplqneaahqqlooaacqlfpmaaadqqodaaalmnoeaaanieecaaalaaaaaafmgdaaaafmmnlaaaacaanaaaeladpaaaajqqgaaaamjjibaacpiiicaaimifaaaaipjojaaacbabodaaaaaaglaabiefojaablqmhaaaamqqhaaadqkccaaaeqfaaaaadqmmjbaabpqmpjaaaaadolaaadjqqhaaakmmeaaaahfonaaaaqpgjcaaeqhaeeaagmbafhaaihaamdaaeiaemaaacmfpeaaaagpgaaaaaampcaaaaanqiaaaaaoqjaaaaanqgaaaahqqdaaabqqqbaaaaiqqcaaaaajqhaaaafmndaaaeqjimaaacdaflaaaaadlkaaaaagopdaaaaaahlaaakgejlaaagqqocaabnocaaaahojfaaaagndmgeaabomoqeaaacqqhaaaaloinaaaeqecocaabmongaaaafpqobaaalnjqfaaaaafqcaaaaajlaaaahnpmbaaahoomeaaaaodaaaaahkaaaaabnqqmbaampgmqdaankkqjaaaafqpeaaaaackobaaaaabqhaaadbfqjaaboqqlbaacnpkeaaaafenpcaaaaalqeaaaaaqmaaaaaanlaaaaaainaaabgiomaaacmolbaaaagondaaaamcdoaaaaaainaaaaamqdaaaaaainbaabhaahlaadncahnaaafoopgaaaiqqnaaaakljqcaaaaeqmaaaacqpbaaaacplaaaaaaeqdaaadmcoeaaaajqqfaaaaakmdaaaaiqpoaaaafqkqbaaafqqkbaabqmqiaaabqdeqeaaamleqjaaackoneaaajpgaaaacqqqhaaaeoflnaaahmaameaailaahfaaenbbkgaacqppobaaaipleaaaaepmbaaaamlnnbaadmaaogaaimaaliaaimaaiiaagnaalhaaeqhkpcaaahnmcaaaaaeoobaaadomkeaadneaigaadpjcpbaaackqnaaaaaamoeaaaacmjdaaaacqoaaaamqqpdaaeqqgcbaaoqeaaaaajqqfaaaaahpiaaaaaamlaaaaafqhaaaaaopaaaaaacpfaaaaajpabaaaaojjjaaaiqeqnmaanqqqphaadinmcaaaaaokaaaaadqhaaaacnqpcaaapohqfaaakbcqeaaaablqpiaaapqnicaaakoaaaaaalkaaaaaapdaaaaaenqqmdaadhenqgaaaaipfaaaaamiaaaaaahmaaaaaaemaaaabhmlaaaadpmcaaaabmqkaaaahlhobaaaccdoaaaaadogaaaaamqqgaaaacafpgaableeniaacoqqnbaaajpfaaaadppqeaaakoajoaaaimaamfaaiiaakiaafoaamiaaaqhmqeaaajqphaaaabojaaaaaopdaaaabqkaaaaafonpkaaaiqcdofaafqeamgaaakncogaaacmqlbaaaeqpcaaaalqnnaaabqibqcaahqgaliaahqealiaaepbbphaaanmopbaaadoqgaaaadknhaaabonpoaaaapfojaaaaakqfaaaaahoqdaaefacqeaakqkiqdaaafmoiaaaajpndaaacocgfaaaejaapeaabnfhqgaaachhodaaaaabobaaadbkjaaaalpjbaaaaaempeaaadoekiaaaemfocaaaeqodaaabmpnaaaagnbmgaaaaknfobaaaaekqiaaabkaaaaaahmaaaaaamhaaaaaaodaaaaaapjmkcaaaqniilaaankejpaaadkpjcaaadqpfaaaahqpoaaaaabhqeaacgjoqfaajqqqmbaaajpqeaaaagqlaaaaacpeaaaaaajibaaaafqqiaaaeqpbpaaagqmambaafqlalgaabpiepgaaafqqpaaaaahojaaaacnnbaaaamqjaaaaaqlaaaaaeqiaaaaagqjdaaaadqomneaaaokakpaaacmqnhaaepqpeaaalqopqaaaddaqocaaajqqqiaaapqlbaaaalnbaaaaeqfaaaaaepaaaaaaafnjbaaaanpkpfaadpcaliaaemaaiiaafiaajiaaelabmhaacofkmaaaagnkaaaaaimfaaaadqimbaaaaoamdaaaadamdaaaaadoaaaaaafmaaaaafqgeeaaaoqqqoaaaaepcaaaabqjaaaaajpbljaadoiaokaakqmmqiaanqopqfaaaaapnaaaaaeqjaaabnjincaakhaamcaajgajgaaabnkkaaaaajqcaaaacmfmbaaaejajfaaabmliaaaaagpfaaaabpppdaaacqgloaaaapopqbaaadikqfaaaaadqiaaaaekqiaaahmnmbaaaahpaaaaagpiaaaaanjaaaaacqfebaaafqqqmdaabpebimaaaioffpaaaagqqlaaajmocaaaamgeaaaaambdaaaaajqqmaaaaeeamgaaaaaaemaaajheklaaajoqofaaaaelppcabkqnoocafqqqqoaaajiipjaaaaabqcaaaaakkaaaaabqgaaaaadqcaaaaamhaaaaaaopaaaaaaoqbaaaaapqcaaaaanqbaaaaaoqbaaaaaoqbaaaaagqcaaaaeoqeaaaamijmaaaclaamdaaehaafiaageaaeiaaejaagiaaaojgpcaaaeqpfaaaampncaaabqffnaaabhnaieaaglnnpeaabjmmnbaaaaaalgaaaaaafoaaaknmpgaaakqpaaaaeoiqbaaaabeqacaaadlqqnaaamqlhcaaagqaaaaaahpaaaaaamlaaaaaadonaaaacqjqcaaaemdqaaaacjpqkbaaaaliqgaaagaamiaaaokfqhaaadnqlbaaacqkaaaaadqqbaaaafqoaaaaadqnaaaaabqpaaaaabqqaaaaacqpcaaaaapqlaaaabmhaaaaaiobaaaaaphadfaafqaepeaafqqqpcaaalmqiaaaaafqdaaaaankaaaacpqhaaaakpkqcaaajlfqaaaaaamlaaaaafqcaaaadpiaaaaaipffidaadpqqqkaaacnnaaaaajqgaaaaaoqcaeaafqkbnpaahqqqqeaaaipqiaaaaaokaaaaabqlaaaaaimmodaaallkqcaaaaajnaaaaaoqnaaaaaiiqeaaadaaqeaabqjjpcaablopdaaaaciiimcaamqoopbaaojamgaaakcilaaaaacodaaaaajiaaaaaaoeaaaaadpaaaaaacondaaaannjlaaaaqhamaaadqfakfaafqbaifaadqbakfaaaqifodaaaeqqjbaaadoqoaaaannnqcaaabajpaaaajmpqkaaeqqqldaaaejocaaaacpjaaaaaenbaaaaacmjaaaaabphjaaaaalbobaaakilnbaaajoqjaaaaaabkdaaaaaadocaafonokbacqqqofaajqlgidaajqcaaaaadqnbaaaaaiqmaaaaaamqeaaaablqgaaaeqqiaaaaafpcaaaaabqiaaaaaaomaaaaacqqdaaaacjogaaaaaagnaaaackmqeeaaepqqqqaaaagqhaabflqqiaalqqnqiaadhbeqiaaaaafqiaaaaafqhaaaaahqjaaaaaiqiaaamogaaaacqhnkaaaaqcbneaaajniqcaaagqqnaaaaacdqaaaabgnkaaaanjicaaaacmoiaaaannpmaaafpckgaaaconobaaaaalpnbaaabpdohaaagnbqeaaabmqlaaaaacqeaaaaakqgaaaaeqmpaaacnijoaaajqqqqgaacefopaaaaaaplaaaaaaniaaaaiqpgaaafoeepaaagnabpcaabllnkaaaabqqdaaaamjfncaaaqcbniaaaipqobaaafmpkbaacohejhaahphajiaabfplndaaadpqfaaaapjmhaaaapfimaaaaeoqlaaaeqpcaaaalpphaaaajkgoaaaaaahpaaaaaankaaaaabqhccaabmqpqpaaeqqqmlaaakoldaaaeqngobaaeqcalhaaiqaakfaaiqaaoeaaiqabqbaaeqblpaaaalqmdaaabiqqdaaagqmqeaaabhaqeaaaaahpaaaaaaojaaaaakobefaaanmlpdaaamqmdaaacqmmohaadqjiieaacqkeaaaaeqnqeaaaadamkaaagdajlaaalljqdaaadmphaaaaaeoqfaaaeqqqiaaammapiaaacbfqnbaaaablplaaaaaalmaaacnmqhaaadqpiaaaabiqhaaaadqqmaaabpqqmaaadmpqmaaaaaiqkaaaaalqoaaaaalqqbaaaafnhaaaaafqiaaaaeqqiaaacpqqiaaaeimqfaaaaagqlaaaaagqmaaaaagqpbaaaaeplcaaallcaaaadqqiaaaagmiiaaaaafgmaaaaaaljaaaaaapgdfaaanqnpjaabmmmmbaaacpdaaaaaeqeaaaaaeqfaaaaaoqgaaaaahphaaaaackjaaaaaqqpjqfaadpqphbabnqqlbaaiqqnlbaalnbaaaaakncaaaaacopgaaaaaaiqgaaaagjpjaaaanqpdaaaaakmaaaaaeqfddaaaphanlaahobhqiaajnfpnbaalqqqbaaaaejqaaaaaalpaaaaanqmhaaaeqpmmdaaeqfaaaaadqjaaaaaapqcaaaaaeqoaaaabjoqaaaabnqkaaaaabnmbaaaajqqmaaaaogandaagkaakgaahnaajiaadqbdohaaalqqqbaaaalqgaaaahlmocaaiqjedaaakpfaaaaadmqoeaaaaacnqcaaaaaapjaaaceipjaaakqniaaacpnaaaaamqqdaaaafnqeaaaaaiqeaaaaaiqeaaaaamqaaaaaaqqqogaabqqqmhaaaafpcaaaaaokcaaaamoepaaagqejpiaaoplpqjaahppqlaaaaadqgaaaaagqcaaaaamqjaaaacqqgaaaadqqcaaaaiqmaaaaagqqaaaaakqpbaaaajqlaaaaaiqkaaaaaabqdaaaaaklaaaaabodaaaaahmadjaaaocakhaagnflobaalqqqjaaabcbobaaaaabnhaaaaakobaaaadqfaaaaanladiaagpcaohaaiqmnqeaadllpmaaaaaaqjaaaakpoeaaaaegnqcaaaadqjaaaaabqgaaaaaakmaaaaaabqeaabjfgqhaaaomplcaaaiplbaaaakekgaaaaabngaaaaapqcaaaaaeipbaabbaajhaaenfdkiaaahoqpcaaaacocaaaabnpgaaaampmlaaafqepgaaampiqqlaagqqqicaaacgqaaaaaacoaaaaahqqoaaaaqmkpbaaakeqkaaaaajqlbaaaaahqiaaaaaaqhaaaiekpcaaamqqgaaaajqqmcaadnfeofaaaaahpcaaaafqlaaaaaaiqhaaaaaaniaaaeffpeaaamqpfaaaajqnbaaaiqiliaaalkaikaaabfallaaaaaanjaaaaaeqcaaaaeophebaaiqqqqmaafmmibaaakqqpaaaalqqiaaaeqqqeaaadqqkaaaaanqqdaaaanqqaaaaackmaaaaadnhaaaadpioaaaakiboaaaailfnaaaaaafmaaaaaaiiaaaaabmkhfcaacoomohaabphaaaaagqdaaaabqkabdaafqdbmpaalqiopdaagqqqfaaaabolaaaaacqmaaaabmpfaaaaepipdaaaadboeaaaaeoqbaaaabkopeaaaaaamiaaeiekqeaacmqngaaaaajpmbaablmfpeaagoaanhaafqmmqeaaadioiaaaaacpbaaaaajkaaaaaakjaaaaalqqlaaaakqhcaaabqjaaaaaanqiaaaaaaepeaaaaaaoiaaaadiqeaaaaoqjaaaaaenpjaaaeogfqaaahmccqaaaeqpohaaaajqqfaaaakgipcaaaljenlaaacoqpgaaafnbaaaaamnbaaaaaqdaaaaadqaaaaaadqqojaaacqidijaaaocadqbaagpqofaaadmqkaaacommmaaafkaklaaaaabojcaaaiqqqkaaagqnhaaaaaqfaaaaafnaaaaaadmmdaaaaeqqeaaaafqqfaaaalqpaaaaamqoaaaaanqjaaaaahqkbaaaafnoeaaaacloibaadojineaaglbeobaaajopgaaaaamokaaaaemcnfaaaelbliaaabjqocaaaabinocaacnjeoeaanjajobaeqooqgaablkhoaaaaaaiiaaaaaalfaaaaaaldaaaaadpqbaaahpqoaaaeqqpnaaaaicpnaaaaaaqpaaaaaaqmaaaaabqqcaaaadpnbaaakqnfaaahnfomaaajkanoaaaepnqpdaaacgdmiaaaaaamiaaamgfpeaaajnqiaaaackojaaacolmqaaaeqbapaaacnmhnaaaabiqmaaaaaeopeaaaanhoeaaaaopkaaaajopgaaacqmbnaaadmhaieaagleahcaaejaambaadjaelaaabmfmdaaaagofaaaacppfaaaafqqlaaaajpqmaaaaaeqgaaaaaiqcaaaabonaaaaaeqooqfaacoqnjbaaackqnaaadqicqbaainacqgaagqmqqhaaaceimbaaaabpdaaaaajkaaaaabqdaaaaakqogaaaaqigqdaaajfangaaaaaaoiaaaaaeqcaaaaanlaaaacjqkgbaamqonqiaaoqqqcaahqfbaaaaonhdaaaaemnqjaaaaaagpaaaaaajoaaaafoqdaaabpleaaaaajqlbaaafqkqjaaagobjpaaabpglqcaaahqpqhaaaadbljaadojjomaaamqqndaaafmqkaaagqndpbaaliffkaaaelcmcaaaagqgaaaaacpiaaaaainiaaaaafpeaaaaaholaaaabqnccbaadqjeneaaahqqoaaaalqqjaaaaqjkpaaabqcfqeaaahpqqdaaaakjaaaaafpaajfaaokahqeafqhfqgaalqqqoaaadelqiaaaaahqcaaaaammaaaaaagpgaaablnilaaajnajkaaaijdpdaaaaafodaaaadafncaaajmfkhaaaagmpfaaadpeaaaaaaplaaaaaapqcaaaaaoqiaaaaahnoaaaaaaeqeaaadjnqmfaadpqqqqaabpgaaaaaiqcaaaaaplaheaaiqkgqjaagqqqqeaaaflqnaaaaampdaaaaaplaaaaajqqjaaafqopqbaaclbkpaaaaabpiaaaaaipbaaaagqhihaaajqpocaaajqnbaaaaglqqdaafqpfaaaalqpcaaaampmmaaaacbeqaaaaaaaqeaaaaacqdaaaafqnaaaaajqpobaabppfkhaagqbabiaainaaeiaahgaaggaafjaanbaaaqfmmaaaaipkbaaaaaamkaaaaalqdaaaaepeaaaaamkaikaagpbbpiaahqikqhaaepqqnaaaaaamjaaaaeglfaaacohcpaaaeiaakcaaaoiinbaaapkqhaaabkabkeaaamcagiaaagklhbaaackqlbaaannkqiaaeobiobaaepmpiaaaaghofaaabcamfaaaipgneaaaaflqdaaafqpdaaaalollaaaaileqaaaaaaenaaaaaaimaaaaaanjfbaablqqqkaafqoigbaadpnmibaaeqommcaaaqeaaaaaamjaaaaaahqdaaaaaaoiaaaaafpkaaaacpqcaaaaaagmaaaaaannaaaaahqcaaaaakmacaaaanoqoaaaalqongaaafnjqfaaaagpmbaaacpmaaaaajqfacaacpkalqbakqegqkaagqqqpbaaagnqeaaaaapnaaaaagqfaaaaafnnfaaaaqqkpdaafqcbieaaenaaeiaaimaaghaafpaahhaaaqifpdaaafopjaaaaepmcaaaajqocaaaamqpaaaaalqmbaaaajqoaaaaakqmaaaaajqoaaaaaemmaaaaboqqlcaaaojcklaaafqfofaaaamqqfaaahooiaaabodglaaaeiailaaacnmpcaaaaagpbaaaafqkaigacqlajqgaiqooqnbagmmmqdaaaaanlaaaaagqfaaaaakoaaaadkqqqcaaoqojdaaaqmaaaaaamoaaaaaagqdaaaaaajqdaaaaaeonaaaacpqiaaaaafqocaaabnoqiaaajpdqfaaakndqdaaaddlnaaaaaankaaaaacqqqkaaagqomjaaacnqjaaaammhqdaabodaqeaaaaekqgaaaanqqjaaaafnbaaaaaljaaaaabqeaaaaaknibaaaaqqqiaaaagbljaaaaaaniaaaaafpeaaaaiqkaaaaiqqqpeaacklhcaaaaapmbaaaafqqgaaaacqqdaaaacqqbaaaagqnaaaaabqqcaaaadqpdaaaaapqbaaabkmmlaaahoiigaaahlhdaaaaiqnniaaabdabofaaaaaaemaaaldakmaaakqqoeaaablofaaaaapqlaaaafqqiaaaafqqfaaaaeqqdaaaajqqcaaaaiqoaaaaacnqjaaaabjnlaaaaklmqbaaapemqbaaamqlpbaaaaaaoaaaaaadoaaaemiklaaaacjqgaaaahqqfaaabplolaaaaaamiaaaadiomfaaaoqqkfaaacioaaaaabpiaaaaaiobaaaaafoocaaacqqqhaaaaheqmaaaabjqqiaadpqqkcaaeqqlaaaaajqfaaaaajnaaaaaakqiaaaaeqnqdaaaamblgaaaaaamiaaaaaaofaaaaahqgeaaafqqqqeaalpjigaaakjaaaaaaiqcaaaaaiqgaaaaafqnbaaaabfogaaaaaailaaaaimjqgeaahqqqqoaafmmjdaaaiqqqeaaajqqobaaalqqmaaaamqqmaaaalqqmaaaaeqqmaaaagmmgaaacaijaaaanfoihaaamfcajaaahfaadfaadkaackaabnaabmaaafnfjnaaaajqqhaaaahiaaaaaapcadbaaikacqcabpedjmaaiqqqqgaabedjoaaaaaapdaaaaajkaaaabmpkcaaaeobgmcaahpaboeaadpmpkaaaadpbaaaaaadnbaaaaaakgaaaalmneaaaaimpqfaaaklcdaaaanfaaaaacqkmlbaabqniohaaabaandaaabgmkaaaakkhaaaaaaohaaaabjqqdaaaeqillaaadqheqeaaiqeaqiaafqkanlaaanqqqjaaackngaaaaiqiaaaaaqgpbaaaekamcaaaaahqdaaaaafnqdaaaaaalgaaamjjqcaaaiqphaaaajnhaaaaamqqcaaaamnqgaaaagqqoaaaaaacqdaaaaaajkaaadhmoqcaahmmmlaaaaknfaaadoqmpaaakqilqaaaiofojaaaahoqfaaaaalqqbaaaaoqqeaaaalqlaaaahqpbaaafqnqiaaajlaeqeaamiaallaaliaaimaainaamkaacqjmpdaaaiqnfaaaajqqqfaabokiqiaaaaahqdaadilpqlaaiqqpldaaacqhaaaaaiqbaaaaankaaaaaahpaaaaaappaaaaadqmebaaagqqqqfaaiqhbpiaahqaaqeaacqhkmaaaaepndaaabkqqiaaakqnqmaaabddqjaaaaanobaaaacqqmdaaaaflqlaaachoqgaaalqnfaaaaenocaaaapklkaaadpcmgaaaadiqhaaaaaejqcaaakdangaaaqfhqdaaahnniaaaaaemaaaaaamqiaaaaeqpiaaabpiohaaagqiooeaakqqqnbaaaacqeaaaaaencaaaaemqgaaaeqkfqeaainafpfaagmhpdaaaamqmbaaaalkjlaaaamgandaaagnniaaaaakgakoaahpchobaapjbpmcaeqklqmbacqqqjaaaafmkaaaaaanfaaaaaapdaaaaadlpiaaadokfpcaaikadqeaaijbkqhaabpqjjhaaaaaafiaaaegfnhaaadqpibaaaaoobaaaagqmaaaaamqcaaaaaqqqjaaabqpiojaaaomamnaaagohqkaaabnqnbaaafqqhaaaagjnlaaaaaakmaaaabgniaaaaiqqpgaaabloicaaaanhaaaaaeqcaaaaabniaaaaahqdaaaaaojahhaadqdcpjaajqimpaaagqqqhaaaadmpbaaaaanjaaaabmqfaaaahpolaaaainkmaaaaabmmaaaaaaojaaaaaeqieaaaanqqqjaacqnljdaaacnkdaaaakpmnbaaaqeageaacqdabhaafnfaciaaemaadiaaanfgnfaaafonibaaafpjaaaaapglgaaahjaaoaaafjaaigaaenaaeiaabqaaelaaaphfqeaaacppfaaaabfmnaaaalnpqbaacoakmeaafnmdmaaaafgameaaaaaapcaaaefaqdaaaaeonaaaagqnlbaaaqpmqbaadqhangaaeqaakiaaiqaaogaafqhjqfaabpqqqbaaagqogaaaagnqgaaadqopqbaaafaiqcaaaaaiqdaadpqqqjaafnoqldaaaampbaaaaeqhaaaaajnqqeaacmfeoeaaaaafnaaaaadnmfaaaanomiaaaangaaaaaeobaaaaaohaaaaaacppeaaaalkojaaaabaljaaaaadpeaaaabqqogaaaaingbaaaajhaaaaabpcaaaaafnaaaaaamjenaaaaqflnaaaapnphaaaaeopaaaaaaoiaaaaacqeaaaaagqbaaaaaalqkaaaajqkhaaadqiaaaaajqneaaaakqiqhaaaeqdhqcaaanniqfaaablqqbaaakqqiaaafqghoaaadqdnjaaaanpjaaaaakqbaaaaaqpgaaaabpmlaaaaafqkaaaaalqqoaaabqpnpbaaaopqgaaaaiqhaaaaaiqhaaaaanonaaaaaqlpaaaaamqkaaaaacmqkaaacpkgpaaachbeoaaaaaajkaaaaaamdaaaaaioaaaaapqpkfaaabiilqgaacnqqhaaampmqkaaaqjaogaaadaeqbaaaakoqgaaadqqlcaaaajoaaaaacpgaaaaagimoaaafqpmhaaaiqneaaaacliolaaaaaaapbaaaaaaofaabjimobaaakpmdaaaacpgaaaaakoafaaaanjjqdaagpgqdaaajnmpmiaajqqohcaabhqhaaaaacqhaaaaacqnaaaaaeqpaaaaaeqmaaaaahqkaaaaafqjaaaaahqhaaaaadqjaaaaabmpaaaaahkqjaaaapqnpbaaaknkqcaaabqqlaaaaiqqfaaaapiohaaaaqhqeaaaajqoaaaaaaoobaaaahqkcaaaaoobaaaaaoqoeaaabqqiqcaaaolanjaaajogqhaaaaoqoaaaanokcaaaagqqqaaaaaqqqeaaaeqqocaaaiqqhaaadpqqeaaabqqobaaaaoqndaaaajqqpeaaiqjholaaffbnpbaaaakqhaaaaablqeaaaaaaoiaaadegqeaaaoqqiaaaafolbaaaaqkonaaaaociqgaaamhkqiaaafqqpiaabdbcljaabpgemlaaagqomdaaaaanlaaaaaiqfaaaadpqeaaaaipqkbaaeqoqqlaahqnpodaaaaaqlaaaaaamlaaaaiqeaaaagmconaaajgbooaaaclmiqcaaaaaaliaaaaaahjaaacabmgaaaijnhaaaaamiaaaaagqdmeaabqfioaaajpankcaakpmqqjaagqqpjbaaaaofaaaaaapaaaaaadlqpaaaapqfnaaacqjamaaabjpkkaaaaagqmbaaacocqfaaaikboeaaadpqjaaaafmqqhaaakjelmaaaaaanhaaackpqnaaaonqkbaaadeqcaaaaanjaaaaagnaaaaaaahnaaaaaaogaaaaakkcgaaadqdjncaalmgoqkaalqqqkdaacikqbaaaaajnaaaaahqqiaaaaomloaaaalpqmaaaafppeaaaaadmoaaabkahpaaabognmaaaahqqlaaaaaipdaaaabplcaaaanqbaaaadqoaaaaadqpfaaaadpqlohaaalqggpaaaakomiaaeoqqpcaamlceqfaacablmaaaaapqdaaaaaepkaaaaaabokaabhadoiaaepqqlaaadlpmhbaaeqnljgaaepaaaaaadqiaaaaaalqiaaaaaanmaaaabhqdaaaafngaaaaaacnqiaaabnqkhaaafqjaaaaahqhaaaaajqqnbaaafqgojaaaanmopaaaadmqlaaaafklnmaacoiinkaabgaenaaaaabpcaaaaalpibaacppihaaabjmaaaaaahlaaaaaaabnbaaaabopaaaaadqgaaaaagmaaaaaajokdaaaaiqqqbaaaiqpqfaaaacllbaaahqmbaaaaqlqiaaaadjqgaaaaanqpbaaabcfoiaafoaajpaaeqhgnoaaahqqqeaaablpgaaacpkqpaaabofglaaaafoodaaaaboqgaaaakigpbaaajjeqdaaabppgaaaadkqeaaabpqqkaaagkcdobaaigaakeaaeiaafiaaapaajiaaamokqdaaaeonfaaabmneaaaaeqqqdaaaeqqqkaaaagqoqaaaaaaaqeaaaaaanhaabcdhokaacmqomdaaajpqfaaaaqqqnaaaaadqlaaaachqnkaacpqqmeaadnqkaaaaahqcaaaaamnaaaaaabmfaaaaajqodaaacqolnaaacqkaoeaaeqaameaaeqdalkaaanmiogaaadkqmbaaaaqnaaaaaappaaaaaaqnaaaaadqlaaaaacqmaaaaadqmaaaaabqmaaaaaampbaaaaiqopaaaanlplaaaeobnfaaadhiqedaaaoqqnhaaafncaaaaagkaaaaaakgaaaaaaaahgaaaaagpgaaaabpfodaaamieqaaafqjkqeaablmooeaaaaaiiaaaaaalhaaaahqqpfaaajmpqhaaaaajpbaaahmppiaabqqqnfaaaaokaaaaafqcaaaaaiobaaaaakqqiaaaafinnaaaaaajnaaaaacnmaaaacpqqhaaaannfbaaabofaaaaajnbaaaaaaliaaaaaipcacbacqfaeqdafqilqjaaeponqcaaaaakkaaaaadqdaaaaajlaaaaahmkaaaadqqqjbaaaiqqlbaaakqqaaaadqoqeaaaenahpaaaeoccqaaaaglkfaaaakoibaaacqogbaaaappipaaaafqqkaaaamppmaaaeqgeqgaaiqkiqiaabimombaaaaihaaaaacqgaaaaafqcaaaaalpmjaaaalqnjiaaalqcijaaadqfmkaaaagqocaaaajnaaaaacqiahbaaknbgqfagqliopaanqqqqjaaccalqbaaaaeqhaaaaajpcaaaamnmmmaaaqnmllaaaqnlcaaadqoqhaaaaaallaaaaaailaaabolpjaaaakomaaaaaelmoaaaapmoqeaaaqjqndaaafmlmhaaaaaaiiaaaaaakhaagneaoeaaahnqobaaaiqqmaaaaomkoaaaaddkkaaaaaiqfaaaaahqgaaaaeahoaaacqfkqaaaahqqhaaadpqnbaaaknjqeaaabbaqgaaaaakpbaaaakqdaaaadqhaaaaafqnmhcaacnnnqpaaaembaaaaaonaaaaacqdaaaaahnaaaaaahmhmgcaaeppmnlaabnqflmaaafnqlbaaaaljaaaaaaloaaaaaalnaaaaaapnaaaaaannaaaaaanjaaaaaakkaaaaaajlaaaacmnqpbaaiqolhaaaiqhaaaaahqqlbaaaacgpjaaaaaajpaaaabhqlaaabqqnbaaaaioqqbaagqqidaaaoobaaaaakpeaaaaadpqgaaaaabipcaaaacnpaaaaakqeaaaaepqnbaaajokqgaaabbgqcaaaaaiobaaaafqfaaaaanoaaaaafqjiikaaepqqqjaaaaeoofaaaajqqhaaafpqpdaaepqqmaaafqqqmaaaaamqnbaaaaiqqhaaaaeopgaacpncaaaahqnpaaaallfqeaaabbhqbaaaaamlaaaaaeqiicaaamqqqlaacpngebaaacmjaaaaamkbaaaaeoaaaaaaijaaaaaaijfliaaaeqogmfaaanhakiaaadoqqfaaaimqqjaaeqqnjcaaloeaaaaahpkbaaaaamqnbaaaaaeqeaaaafkqdaaaajqkaaaacnqqlaaaklemmaaabbeoiaaaacqqiaaaaahjqiaaaaaakmaaafjkqjaaapqnhaaaafqpdaaaanpohaaaaneniaaaaaaqfaaaaahqaaaaagpjaaaacqqqjndaafcjqodaaaahohaaaadqqjaaagpqqgaafqqqqcaaeiiqqaaaaadqqdaaaabnqaaaaaaipaaaaaklaaaaadqkaaaaaiqaaaaaamoaaaaaaoqpgaaaamqmpgaaahqknoaaaajnlgaaaaikodaabnnjmiaagqiiqeaafqqqjaaaafiomaaaaadqfaaaaapiaaaaabmcaaaaaepqqfaaagjlqlaaaaadqfaaaadoqkaaahqqldaaaipnaaaaafqhaaaaahocaaaaabjolbaaakpjnfaadqhaaaaafqqqkaaahqlkqfaacqfamiaaakpnqfaaaajmhaaaaekndaaaeqnqiaaafpaolaaadppqqbaaafjioiaaaaaamiaaajpkohaaaemolcaaaimlgaaaaiqqncaacoqqocaacnqqiaaaeqqqiaaaeqqqkaaablqqiaaaaelmhaaaabkqpfaaammjjkaaeqbahhaaeonilaaaabgqobaaaailofaaaamipcaaaakpfaaaaaoobaaaadqoaaaaakqcaaaaaqqidaaadqpiocaaaqlalkaaajohqkaaaamqobaaadonmoaaalompjaaaqfdqcaabjbkmaaaaahqogaaaeqqlbaaaapfaaaaagnaaaaaaeniaaaaanqphaaadqjgpgaaioaaeiaaimaaeiaaemaalgaaaokmobaaahplcaaaaenqlaaajqjkpaaafeamlaaaaafqmbaaaabjpiaaaaaaimaaabgiqiaaafqpjbaaagoqqcaafqnlqaaaahcpmaaaaahqnbaaaaagpkaaaaaapjaaadliqgaaahqqiaaabikokaaamkggqcaadaahobaaaaajlaaaaaacqbaaaaaaimaaaeacljaaamqomeaaacmpmbaaboooliaafqdaciaaioaagiaaemaajeaabqbbobaaaljliaaaacnobaaaabpncaaaaaiokaaaaaafpbaaaaacqfaaaaaipbaaadknnaaaaiqqmeaaabnpoqhaaiqlbaaaaocfjaaaaobfmaaaagqqobaaaadhkhaaaaaaemaaagbacoaaajqqqmaaacnmaaaaaiqhaaaaanqeaaaaeqqqlaaadqkdpiaaaqiankaaampbpjaaaclqqcaabnnkaaaabnqpaaaaamqqaaaaaqqmaaaaapqnbaaaapqlaaaaaqqqfaaaaoqpibaaaaqgaaaaalqqlaaaeqlnoaaahmbdnaaaekaaqaaacoabqbaaajhjoaaaablpdaaaakqqkaaaeqgbqcaaakabqdaaaaafpaaaaaallaaaaacpeaaaacnqmiaaanpliohaadpcaaaaammbhaaacqejnaaailgqbcaamkmomlaalqqohbaabhqaaaaaafqbaaaacnqhaaaamnonaaaacaimaaaaaaljaaaaaanfaaaaaipcaaaaaqqqjcaabqonqjaaajoibaaaamoomaaaajkapeaaadqmocaaaeqqcaaadqikncaabpbdqiaaalqplbaaagilooaabqqnmhaaaqhbaaaaeqqpbaaabfgnjaaaagamjaaaamkqeaaaakoiaaaablojbaaadqiqeaaaaadqdaaaabonaaaaaahokaaaaaadqeaabdbiqeaadkqqiaaaaaombaaaaephkaaacqpfmcaahqaalfaafmaameaabpaaocaaajghpaaaabnqiaaaaaioeaaaahqhaaaaaokaaaaabqgaaaaadqqkaaaacqmogaaaamplkaaaaakniaaaaahncaaaaaoocaaaafqeaaaablqeaaaafqqpmaaaajqbnhaaaeqgpfaaaagoobaaagncaaaaeqqqlaaaamlbgbaaamokcaaaabimmaaaaaajoaaaaejqfaaaajoeaaaaacmmibaaacpqqiaaafqqodaaaiqqkaaadpqnaaaacoqjaaaaalqjaaaaabjfaaaaalpmbaaaahqqhaaaamqqqbaaanqqncaaaoqqeaaacqqoaaaaaoqoaaaaaiqnbaaaaommndaaaqiigbaaaohfaaaaappqcaaaandgiaaaaaadnaaaafeimbaabppldaaafmnqqcaalqpieaaaiolbaaaaiqqoaaaabggqaaaaaafqdaaabfpnaaaaepqcaaaaahnlaaaagqlqaaaadifqaaaaadpqgaaaaahiqfaagiaaljaaaqggogaaagpqkaaaaeqqqdaaahmnqiaaaaabqfaabeehqbaakqqqqjaaflnqkcaaaalnaaaaafndaaaaadmlbaaaboopiaaadqcfqbaaeqaaogaaeqaaliaadqcakiaaakpnqdaaabpogaaaacpeaaaaalnaaaaaaqgaaaaadqhaaaaaeqqpfaaaeqfdnhaabojainaaacnqqiaabiijniaacqqqojaadqcaaaaafqqpbaaafkipfaaaaaanhaaaapmqcaaaalqjaaaaamqqqhaabopgebaaiqcaaaaajqmmjbaabiiipkaaaaaanmaaaicgqfaablqqiaaaadqaaaaaakkaaaaabqdnfaaainbqhgaaonjqqkaalqqojdaabeqiaaaaacqgaaaaaaipjbaaalompiaaapfgocaaaoopbaaabnqgaaaagqjnaaaacnpqeaaaabjpcaaaaabpjaaaaakpdaaaajqfdgaafqiamnaamoeiqjaamqqqqaaaaecolaaaaabqjaaaacpobaaaalqqeaaaeqqqbaaahqqoaaaajqqlaaaabnqjaaaaafqfaaaaacojaaaaabppcaaaaamqhaaaaaoqfaaaaanqcaaaacqnaaaaagqnaaaaagqlaaaaaboqhaaaacjoqpaadqnikqaabcaaljaaadlmqlaaamoqmcaaaadqdaaaaahkaaaaaaofaaaaaapcaaaaaaqeaaaaagjaaaaaamqqjbaaaolaijaaalodcoaaaileohaaabmogaaaadijlobaajqqqnaaaqfiaaaaeqqqgaaacjcjkaaaaaaiiaaaaimnfaaaafnkbaaaaepbaaaaajkaaaaabpcaaaaaemaaaaaaiojigbaahohfmiaacqebmgaaafoqlaaabmqocaaahpenhaaaacamhaaaaagqiaaaaapnpjaaaabaipaaaiebmkaabnqqnbaaabmodaaabnljnaaahlabqeaaigacpaaaemaapaaaapbbpaaaahkhnaaaabnqhaaaaippcaaacqnmkaaadpbjlaaaaabpiaaaaaknbaaaaiqhaaaagqqnhgbaahfmqpcaajnpkbaabpfhqfaaaphkqgaaachhkiaaaaaaiiaaaaaalfaaaogkmaaaajqmbaaaanqqqiaacqniebaahqbaaaaalpmfaaaafqqqdaaaaagqcaaaadpjaaaaaloaaaaabmqoiaaaeqikpdaaaaafqdaaaabmpaaaaakqfaaaafqkaaaabopgklaaanqqoibaalkimbaaaqnmkaaafocaaaaahqqniaaaaeeiqhaaaaaajiaaajehqfaaaoqohaaaagnaaaaaapmaaaaaaqgaaaaadqolfaaafqmlqgaagqjcqjaaanoiqiaaaepqncaaadmkbaaabqqqkaaafqngqbaafqhandaafqeanhaabqiaohaaanonqdaaacnpgaaabimpoeaadliimmaaaaacnhaaaacpmbaaaaanfaaaaaajnaaaahiopaaaaoplcaaadqqqcaaaeokfaaaagqqkdaaaepmonaaaacabpiaaaaaainaadqkhjqaadnpqqiaaaemnbaaaaeqqfaaaajqkaaaaiqqleaaaaeiqqhaaaaacooaaaaepqlaaafqoiaaaaampeaaaahqjcaaaamoaaaaaaqldaaaadqopiaaabqgamiaaammenmaaablqqeaaadkmmcaabnmgniaaiqiiobaafoqqdaaaamqpcaaadqcpkaaaeqimmaaaajqpdaaabkqpbaaadpkqeaaaablpaaaaamqpdaaaaablpbaaidadqhaanpgiqgaaamqqhaaabpqkaaaahpkqaaaaembqeaaaacdqbaaaaaepaaaaaalmaaaaalqoopdabpqqqqfaaafpnbaaacoqqeaaaiqqqeaagpqqqbaadhkqqeaaaalqqbaaaamqqbaaaagombaaaoqpdaaaagfniaaaaaiqfaaaaalqkaaabdaepiaagpaajpaafqfgooaablqqocaaaannaaaaahqdaaaaamlaaaaaaogaaaaabqmqldaacqpjjpcaalmbdqgaabnqqpbaafolaaaaapqpaaaaakiqbaaaaagoaaaaaamjaaaaabqdaaaaaiqmlaaaahqmhaaaahqfaaaaaqqlaaaaaknqbaaaaanpaaaaaaonaaaaamqgeibaaoqqqqeaahqphdaacpnbaaaanmohaaaaiggnaaaaaafpaaaaaalkaaaaacqfaaaaalqnomaadqoiihaaamqqnbaaepjmqcaaacalpaaaaamqeaaaaaiqnbaaaaagqgaaaeggqgaaamqqjaaaanqqqnaaeqjifeaajphicaaalqqopbaabdaeqeaaaaaioaaaaliqgaaabpqkaaaaadkodaaaiqlknaaahoabpcaacqjqqbaaamqppcaaamkaiiaaajmehmaaaclqqjaaiqmpqhaanqogebaamkaaaaaadqkaaaaaagpjaaaaaaeqcaaabegqfaaahqqkaaaacmnqqeaalqnhebaanoaaaaaabpmaaaaaagqdaaaaaanhaaaadfqhaaaadnpaaaaaaiobaaaaahqdaaaaagqgaaaaagqjaaaaacqoaaaaaaiqdaaaammqqmeaahqqqmfabkmplaaaiqnjeaaafpbaaaaaikaaaaaacoqhaaaaabenhaaaaagllaaaajqocaaaagqmbaaaafqnkaaaaaffpaaaaaaipaaaaaannaaaaagqjebaadqqqqkaafqljgcaaemqiaaafqlkqeaainabneaadqnpndaaajqqhaaaaohfpgaaakmhnkaaadnnkbaaaepqqqbaaknipiaaaofdqcaaabamlaaaacfqjbaaapqqodaaabpjaaaaahocaaaaaaajnaaaaacqqbaaaafjpaaaaaafoaaaaadphaaahqqlaaaaaloqhdaaaaajpjaaaaiophaaaeqmpoaaabbalmaaacegopaaeqqqqfaaimhomaaaaaeqdaaaaalhaaaablqlaaaakolqaaaaofgpaaaadblodbaacnqqqjaacoqfecaaallaaaaaaqdaaaaaahpogaaafqfkqeaagpckobaabnqobaaaaknpiaaaapcdpgaaapdipgaaagqleaaaaaglaaaaaapkaaaaahpcaaaaaqgaaaaadqhffaaacqnjnlaaainhfpdaaaflnmcaajpqpcaaeqfdbaaaeoaaaaaafojopcaafnjipiaaaaaanfaaaafloaaaalmhbaaaadekaaaadpiodaaaihakgaaadliplaaaabhdndaaaaaagjaaajgbaqaaaadlqqdaadoqiaaadpiepbaaikadqiaadpnqobaaacfqeaaaaailaaaaaapcaaaaacnaaaaaboqoiaaafmfojaaacpjnmaaaadiiqcaaaaaalgaaaeaaiiaaeoefohaabnqqkbaaamqmaaaadqmqdaaabieqdaaaaahqbaaaaakmaaaaaeqcaaaaalpiicaaamqqmbaaajngaaaaaohldaaaehifiaaaikpojaaaaehjnbaaaaaaflaaacacmgaaakoohaaaadpncaaaakqmnaaaannjoaaaagpplaaaaeqobaaaalopfaaaajkojaaaaeqpcaaaahpqqbaajqqkfaaaoqqpaaaalonqcaaaaagqbaaaaammaaaaagqhaaaaaknaaaaaaamgaaaaaipneaaafqgdmaaahobalfaadoaahkaabocajjaaajlgpfaaaakqlaaaabohaaaaagqqbaaaahqpaaaaagqpaaaaagqpaaaaaeqqbaaaaeqqgaaaabpqiaaaagppdaaafqnpiaaainaniaaaaadqdaaaaalmaaaaadqfjiaaaipppdaaafqmbaaabnqqfaaahkekmaaaaaalhaaaaacpcaaaaamhaaaaagmbaaaaaqdbfdaabpqqpdaaaaincaaaajqndaaabpobaaaacqlebaaadqqopcaacqnbqjaaajpjqhaaaaiqncaaafpnmeaaalqqoaaaaqqqiaaaeqqpdaaacqqiaaaaaqpdaaaaakqeaaaaaipdaaaaaenneaaaaqkkiaaaaohglaaaagppqcaaaaaalfaaaaaahjaabeegmkaabglpmbaaaafnqiaaaipghoaacqbblkaaeqpqqgaaaeefpbaaaaajiaaaaacpbaaaaagkaaaaaahnjbaaahpipfaabpcakiaaemaamhaafjaaodaaeoaalaaabqiilaaaaclofaaaabncaaaaaipbaaaaaohaaaaaaogaaaaaaqfjjdaaamqnjobaaipabofaablqqnbaaanpiaaaabqqkaaaabqqiaaaaeqqcaaaalqoaaaacqqkaaaaanqpcaaaabnqeaaaakqqkaaaiphgoaaabdapiaaaaamnbaaaaahpeaaaaaaimaaaagamkaaaanqpdaaabgmpfaaahooqhaaaacokaaaaalqcaaaaaclqmaaaaaaeohaaacefohaaagqoiaaaaajpgaaaafpqpaaaappeqdaacofamiaagnabogaabkopqdaaadqqobaaaajnfaaaagppdaaadqoonaaagpcbofaaiocajiaaiqeaiiaafqgaljaabqqoqjaaafopkbaafqqqqkaaekeeeaaakkaaaaaaeqnhbaaaacioocaaaaabqhaaddclpaaafqqmbaaaaaamnbaaaaiqpcaaakqqmaaaeqqqnaaaeheqgaaaaabqiaaaaabqiaaaaaammaaaablpaaaaalpfaaaadpbaaaaafmaaaaaaippqodaacqlchmaaaolejnaaaclqpgaabnpcaaaagppjaaaajiknaaaafdmmaaaaadqgaaaafppbaaaagqpmmlaablnqqmaaahqpeaaaalqpmaaaafqqoaaaaadipfaaaaaakkaaaaaallaaabafpjaaagpqqcaaboogaaaacqbocaaaakhkgeaaabmqofaaadoqeaaabpfgmaaaekabpaaabmmmfaaaaamlaaaaammjkaaacqcblbaabpaafiaacoaafkaaancacnaaahjahlaaaalnqcaaabipldaaalmjolaacoaangaahpimjaaaagnqiaaaaanjpeaaaaqiodaaaalpiaaaadnqpgaaannjqkaaaqjaogaaaocgpaaaaafppgaaaaqpkcaaaanlaaaaaeqhaaaaaalqgaaaajqlcaaadqlaaaaagqmeaaaahqnplaaabpidqfaaajofqkaaaajqqkaaaimmbaaadqqojaaagpjdmcaahjaajhaahiaahiaafkaahjaaaonkqgaaafnleaaabmqfaaaalqqnaaaahgfocaaaaaamdaaaaaenaaaaabnfaaaaakqkieaaanpqmhaaabmmdaaaajnfoaaaapdakcaadqeajeaaenaajcaadnabpaaaangijaaaacomcaaaajpoiaaagqecqdaafqffqeaaajqqqeaaaaaajiaaaaaaiiaackcbmgaabnoolbaaaakoaaaaabqkaaaaakqbaaaaeqiadfaakpacpkaamqoqnbaacloqdaaaaaiqcaaaahoqlaaacqllqcaaaddpjaaaaakqiaaaaadopcaaaaabqgaaadmnpcaaagqmfaaaaalqdaaaafqqfaaagqpqdaaallkqbaaaaakpaaaaaalnaaaaaakqcaaaaahqcaaablqqeaaahqiolaaaaakqgaaaaapqgaaaaaaiqcaabfaaojaaeqklqgaabnqqkaaaaamkaaaaaaoqcaaaaanqaaaaaalqdaaaaakqdaaaaalqcaaaaaoqcaaaaaloaaaaakjokaaacppeocaaanfjmaaaaeqocaaaalmkaaaaapbmaaaadmcnaaaaajqhaaaaaaioaaaaafqhbjdacpmanqeajqkkqlaaepqqobaaaabpjaaaaafqdaaaaaloaaaaahqqqiaaakmkqcaaanghnaaaakbnfaaaajkqidaabmpqqfaaabqcdaaaajoaaaaacnqqqpcaiqmiebaafqnbaaaaaiqiaaaaaakqaaaaaajqaaaaadnmaaaacqqgaaaaaeooaaaafqqqfbaajnanqcaadqnpfaaaahqnaaaaaknohaaaaklkpaaaaenldaaaaagodaaaafphbaaaakkaaaaaamfaaaaaaoqqlcaacqndimaaaipfeqcaaaeoqnaaahmbaaaaapqpeaaacqjklaaagmaamdaaimaagiaagnaajiaabqnpqdaaagpjdaaaaboiaaaaaiqeaaaabqjabfaaiqfbmpaakqmlqgaadoqqiaaaaalqbaaaaanoaaaaaabjlaaaaanqqaaaaamhoaaaaaaohaaaafmmaaaahqqgaaaaejnqleaaaaajndaaajqoaaaaaqinhaaaamaiiaaaaaamiaaaaaaqfaaaaajnaaaaakqpkjbaamonqqfaaaepmaaaadqpoaaaainiqaaaabgplaaabinpbaaajqqfaaaadnqqlfaaaadlqjaaaconcaaaalqpnaaaannbqdaaamnapgaabqhbqeaabqfiqbaaapnpnaaaadppcaaaaaimjcaaafqqqeaaajqqlaaadqqqfaaaeqqqeaaabpqqdaaaaiqqjaaaaajmgaaaagiindaaboomjdaaeqicaaaaeqnphaaaaaadpaaaaaadpaaaaginiaaaajpiaaaaclqncaaalpmqhaaahgaoiaaaaabqgaaaaakkaaaaahqeddaadpqpplaacnmjaaaaalhaaaaafqdcodaajpampaaagqpqfaaaagplaaaaabqeaaaaajmaaaaaankaaaaaabmqqmaaahqlmjaaaghaoeaaaaagqdaaaakqqjaaaaipfaaaaaikaaaaaaqfaaaaaabjqjaaablnombabpneqqdacqqqpmaaahieofaaaaafoaaaaaaijaaaaaamgaaaafimqeaadqlhbaaadogeaaaafqmogaaaacaemaaaaaaekaaaagiohaaaahnhaaaaaabpfaaaaamqaaaaahqqdaaafqiqidaalqmqqmaalqpqhcaabecqaaaaaacoaaaaaboqiaaaakqleaaaablbaaaabmdaaaaacqonibaadqqnqiaaamqhpmaaabnqqiaaaeqqeaaaakpmoaaaclaajgaafgaaefaaejaaheaaekacoaaaaopqiaaaaenkaaaaaemnfaaaaoqqqeaagncbliaaglaaiiaaeqaakiaaeqeiqdaaaqqqmaaaaepodaaaaagokaaaadqhncaaaeqdobaaaalqjaaaafoqgaaadpebneaacolffmaaaagkppaabnqqkaaaipippaaadifqgaaaaaeqjaaaaaagqfaaaaaafqaaaiggnmaabpqqodaaaepncaaaeqphlaaaiooaocaahjmeihaaglaahjaacpbakiaaaliepeaaacoqkaaaaaafpdaaaadpqeaadnqoqbaacheiqaaaaaaioaaaaaahqbaaaaajqgaaaaaipcaaakqocaaaannolaaaaeippeaaakqqndaaabmobaaaacqiaaaaanmbaaaaanhaaaaabkqqgaaahojmmaaabbfpfaaaadqodaaaabloqgaaaaaamlaaahinqfaaapqmfaaaagmngaaagqjmqcaahqjpnaaaalpqeaaaaamkaaaaadqeaaaaabqcaaaaaglaaaaaampdaaaagpmoaaaahfbqcaaaaaalhaaaaacpdaaaaaiobaaaamqmifaaajinphaaabnmfaaaalqencaacqeaifaahmaaiiaagmaafiaadqaaihaabpigpdaaacnpgaaabnqmbaaabjfqbaaaaajfaaaaajkaaaaaaipqlbaaaaacmhaaacegpdaaaoqlfaaaagpobaaaanqqcaaaadiqcaaacgmqhcaanqqqqjaaknqhbaaaagoaaaaaakiaaaaaabjplaaaalqiogaacqkajjaabqeaiiaaeqeaiiaabqfbldaaammkkaaaabkndaaaaacnjaaaaahqpaaaaalqhaaaaapqcaaaahqoaaaaanqoaaaaaipqaaaaaadniaaabmmpqhaahqqngbaamqdaaaaadopbaaaaabqhaaaaaapiaaaafhqhaaaadpqfaaaaaanoaaaaaanqdaaaacqpdaaaaeqoaaaaadqlaaaaaiqkaaaaagqhaaaaabljaaaaadnjbaaaanopnaaacobcneaaeiaafiaaeiaaeiaaekaafiaaaolkofaaaemnjaaaafnqkbaahqqqqhaaafclofaaaakpgaaaajqncaaaaelpoaaaaccnqbaaafopjaaaaaolaaaaaamqcaaaaamqcaaaaapqbaaaaaqqbaaaadqpaaaaaeqoaaaaaboqeaaaacmmaaaaahqpjbaaagonpdaaabqqeaaaahqoaaaabpjqfaaacnnqkaaaablmfaaaaekpqeaaanojqdaaacbfpaaaadenocaafqqqqiaaejmobaaaafpkaaaaagqeaaaaacqiaaaaaipfaaaacqhaaaaadqhfbaaahqqqpdaafqmekoaaaonfkpaaadnqqhaaaamnaaaaafqkaaaagqnlmcaamqkpqjaaeoqqmeaaaaonaaaaaaomaaaaaalnaaaaaiqlaaaacpiqhaaadnbonaaaakqqqdaaaacfpeaaaaaamgaaafgfpeaaagpqmbaaaamnfaaaaalqjaaaadpqgaaahpqqcaaaabqqdaaaabqqgaaaabqqgaaaaalqkaaaacqfaaaaagqcaaaaajnaaaaaalnmlcaaaoqokoaaanhdaogaakoeiqhaacoqpiaaaaaipjaaabmiclaaaklaliaafqoppdaacmkeoaaaaaagjaaaaaajgaaaaaajgaaaacnqneaaajljqhaacpccpcaaddaincaaabnqqkaaaalnfbaaaalgaaaaadpcaaaaahpqkaaaaojkqbaaacfpoaaaaalqfaaaaacqiaaaaaaknaaaaljpqbaaaiqqmaaaagonbaaadqkflaaafqaanaaagmaamdaahmaandaadlafmaaaanepeaaaafqgaaaaaaamiaaaaadqqaaaabnqlaaadpqqiaaaadhqiaaaaaeqiaaaaaeqoaaaaaaopfaaadpqqmaaammhqgaaemajnaaaabbnhaaaainqqgaaampmgbaaaapfaaaaadqcaaaaaaadpgaaaaalqhaaaajqqeaaakqqqeaaeqhiqeaabeakqcaaaaahqbaaaaadqbaaaaflbaaaaaoocaaaafqfaaaaaipcaaaaaknaaaaaaoqqiaaaagqjpgaaaagoqiaaaagoaaaaaepeaaaabnjehaaahnbnkgaaooiqqkaahpqqhbaaaagqaaaaaaknaaaaaafpeaaaabplaaaaamocaaaafqhhkaaamqqqmaaalmoqobaaaaaqjaaaaaeqgaaaaadpeaaaaeqmaaaaampdedaahqfdpiaanqnpqcaamqqqnaaaaefqiaaaaabqeaaaafkoqlaacppfebaacqjebaaacqqqlaaacjbaoeaaaaabodaaaacnhaaaahohaaaaackklaaaakjjqaaaaoagpaaaalojqbaaaaaandaaaaaamdaakjfapbaaacoqnaaaaepndaaabqnqpbaagpaeqeaadpoqoaaaaeqqlaaaalmiqfaaaqkmqdaaahqnhaaaahqncaaaaopnjaaaaoijkaaaabcjmaaaaaaniaaaaafqeaaaagpqfffaagqqqqnabhnqlaaalqnpqaaadicqjaaaaaiqeaaaaafqqfaaaaadolaaadioqiaaahqmhaaaahojaaaabqfkhaaaancdnaaaafpqqbaaaaafkhaaaaaacoaaaecaaodaafpqqmbaaacoaaaaaamjaaaaaimaanfaaniajoaaeqqmqeaaemmpmaaaaabpeaaaaaekaaaaaagqgaaaafqkaaaacpoahbaagqddqjaalqilqgaadpqqpbaaaadqhaaaaafqdaaacjpojdaaenijqiaaaagopdaaaalocaaaaacplaaaaaacpeaabfgnqgaacmmnlaaaackhaaaaaoqqpbaaeqhdqhaafqkhqeaaafooqeaaaaaaqcaaaehhqcaaafmqmaaaaaindaaaaiqqiaaamqqqcaaajjqkaaaaacpiaaaaaeqhaaaaadqkaaaaaahncaaaalnmmdaafoeehcaahkbebaaaipompcaachaameaaaaabqdaabidkmaaabmqmcaaablncaaaaippgaaaakjgoaaaadkekaaaaaalhaaaaacpdaaaacnqnlcaabmmmplaaaacqbaaaaajmaaaaaepjaaaaeqmajmaajqqqqkaabgkoqeaaaaaooaaaaadqhaaaaconiaaaamnmnaaaalggqeaaafqpqiaaaaceliaaaaaaljaacnhblkaaackpqcaaadpmcaaaabqqgaaaaeqqcaaaadqqgaaaaeqqaaaaabpqgaaaaeqqeaaaaeqqgaaaagpikmcaakokmqbaajkbnhaaaeeimbaaaacpfaaaaaliaaaaadqaaaaaahoaaaaacoqqnfaahqniibaakpaaaaaakqaaaaaahqgaaaaabmqiaaaabiqkaaaadqpbaaaaaaokaaaaadqqdaaaahqqhaaaamqqfaaaaepqgaaaaanqaaaaaaomaaaaaakkaaaaacmmbaaacmmglaaaknaakcaailaaggaahjaaejaadnaaimaaammjqhaaabmqjbaaaacpiaaaaalqeaaaajqqaaaadpqqaaaamqqqogaagmoqmfaaaainaaaaaacobaaaaafqdaaaabpqeaaaakqqbaaadqqpecaakqqqqmaabhongfaaaalmaaaaaaekaaaaalqhaaaabqlpaaaacqfqeaaaaccqdaaaaafqaaaaaajoaaaaajqohgaaanooqqgabmqqjaaacofjoaaaaabmlaaaaamqgaaaaacipfaaacaaljaaeoeeogaaapqqlbaaaabmibaaaaeqqbaaabnqlaaablqqmaaacmiqkaaaaaapiaaaaaeqeaaaaadneaaaaagmaaaaacpfaaaaamiacgaaepabniaagqcgobaaiqqqgaaabfiqbaaaaadlaaaaacpfaaaaalqqgaaadodhqdaahiaaiiaafiaaeiaaemaaiiaaaojiqcaaadopgaaaacqkaaaaaeqqfaaaaiqqdaaaajqqdaaaaiqqdaaaaiqqbaaaafqoaaaaabmqdaaaaafomcaaahpioeaaagcdnbaaaabneaaaabljaaaaiqnaaaaafoqlcaaaaagmndaaagpeaaaabohaaaaaepbaaaaaflacbaaaenmqndaabqcbikaaamealmaaaenmocaaafqpbaaabpjkmaaadqbaqeaagqaalgaadqbaliaaeqedpeaabnnnobaaaenobaaaaamqbaaaaeqlaaaaampbaaaaapnieaaadqplphaacpkaepdaaimegqfaablqqnaaaclqmcaaalhehiaafoeaieaacpjglaaaadqlaaaaajnlaaaaamkqbaaaacmqdaaaahnebaaabpnplaaahqbnqeaadqmqqhaaaelfqiaaaaacqfaaamgjobaaagnqfaaaacjpmfaaamllmlaabqbailaadpmkpcaaablqjaaaaalpmaaaaampiaaaaakncaaaahqqqkaaakkfmqcaaaahpgaaabnqnaaaaahmqgaaaaacqgaaacjlobaaafqpfaaaaalfdlaaahocmjaacpgdqfaahqinqnaahqqqhbaaaeknaaaaaamgaaaaaamaaaaacnqmaaaajpkqdaaafhfqdaaaaakoaaaaafqhaaaaaoqbdhbadqmkqlbaanqnhbaacnqpbaaahnkqeaaaaaiqcaaaaiqqkaaaabekqiaaaaaaqjaacmggqgaabpqqjbaaadkpiaaaamoibaaabqdaaaaacqjlqdaaeqojphaabeaapdaaaadmiaaaackiaaaaamqoeaaaaioqkaaaaaaonaaaaaankaaacpqqndaabimpmeaaacpiaaaaamnaaaaaaemqmaaafqiemcaamgaaneaagqnqqhaaadebiiaaaaaaemaaaijcjjaaacnqpdaaadmmbaaadngjmaaajfacpaaahjemqbaaajldkcaaaaaaldaaakcbnaaaadnqeaaaadkpoeaacohjqiaahmdoqaaacoqnqaaaaaaaqaaabdaaoaaafpicqaaaaelqpaaaadoqjaaaankgqhaafqdcogaaakqqqeaaaaaamfaaaaaaneaadlcfpaaaaemqkaaaalkaaaaaalpaaaaaalqfaaaaanqlaaaaachqcaaaaacogaaaagkpnidaaiqqqqmaaagobaaaacqkaaaaalpcaaaaannifaaacqomqdaabqlafmaaalpfmmaaaajpogaaaeoocaaafqlhkaaaeqealbaahobahfaaekaahhaabmaamdaaajggnaaaaakoeaaablkibbaadpldmgaaaeqqmaaaaalqfaaaafnmmaaaanhbqeaabpehoaaabooibaaaaiqqqdaaagiipkaaaaahqfaaabkqjaaaaapqmaaaaabnqfaaahilqcaaagqqlaaaboqpeaaaeqjlpdaagqbiqcaacokpqgaaadlipfaaaaabqfaaaddlpbaaanqoeaaaakpcaaaahqqgaaaamnmjaaaaijnhaaaaaaqfaaaaagpbaaaaaqoefidaaiqqqqjafpqgaaaalqqlaaaagkloaaaaaahpaaaaaallaaaaadqgaaaaanqpmlaagqqqndaaaeopgaaafqqqqaaafqqqqdaaacinqfaaaaaiqgaaaaaeqiaaabgnqgaaaenpjaaabflpeaaaiqngcaaalhaaaaaalqqlcaaaaeefmdaaaaaaflaaabgaklaaacmqpcaaaiolcaaagqhgnbaailaakeaahiaafhaaieaahiaackaahkaaaodepdaaafqqhaaaaflqqiaaapoimpaaaaacojaaaaalmbaaaabqfaaaaabojaaaabepjaaaahqlcaaaaajqkaaaabpfqdaaaneapfaaaploqcaaiqqnfaaadppbaaaaajqkaaaaaakpaaaaagqlaaaaajqqfaaaaiqqeaaaakqnaaaaanqmaaaaakqjaaaaajqkaaaaaepqdaaaahnqhaaacqgfmbaaemabqeaabmmnqdaaaaeinaaaaaaenaaaaidkkaaaagppdaaaaafqjaaaabnqgaaaanqqeaaafpqqfaaaaakqhaaaaajqiaaaaajqnaaaaafojaaaaadqcaaaaammaaaaafqcfmaadpialnaajqehqiaajqqqqcaaaaanmaaaaabqjaaaacopfaaaakqqpbaadqkkqeaafqaaogaafqgamhaabpnengaaalqqpaaaaclneaaaadlaaaaaajnaaaaaapeaaaaacpabaaaaepoqncaadqldhmaaangdioaaaeoqohaaagnqiaaafqpomaaajmcpiaaaaajmaaaaaapqndaaaadjplaaabioqiaaahqogaaaaacnaaaaaaipaaaaafqfcaaaapmbqeaaeqcjqiaaakoqqeaaaaaniaaaaaangaaaackqmaaacpoibaaacqeaaaaagqondaaakqhlmaaaabaeqaaaaaahqcaaacoqiaaaabkplhaaafqqqlaaagqqqgaaamqqmaaacqqqgaaacmqmaaaaajqqhaaaadmqcaaaagpgaaaaaolneaaaalhhnaaaafqqqbaaaaaaohaaaaaaknaaaclalmaaafqojeaaadnoeaaaanmoqaaabqdoqeaabojqqgaaacieljaaaccamkaaaooeljaaaeilqjaaaadmqpbaadqjkqaaaonhpkaacqqqqcaacmjniaaaaaapfaaaaadqbaaaaadobaaaakphaaaaeqnllaaakqmpqeaadmmoqeaaaaakqeaaaaajqeaaaeeppaaabmpmdaaaagophaaadpgcodaaenabqeaaakljqgaaabikofaaaaaailaabmfaklaaahnqqeaaaiqpeaaakqlnmaaamhaniaaaabhqmfaafpqqojaacipkaaaaahqcaaaaaknaaaaaafoldaaabpinkaaabpjjpcaaakqqqdaaaaabqeaaaaaapeaaahfjqaaaagmnjaaaadlpiaaaeoinoaaaildpgaaabbjoaaaaaaankaaaaaabnhaaajicglaaaekoqkaaacmqgaaaafqmeaaaapoaaaaacqoiiaaaeqqnpiaaeqlbmmaaalqmopaaabimmgaaajjeaaaaappomaaadkbamfaafiaaigaaiiaaiiaafiaakgaaenegnaaaagqodaaaadngaaaaaolpiaaaapboqbaaalnmnfaaadibikaaaaaajgaaajedqcaaaeoohaaaabnqkaaabnpiqdaaipdepaaabdamiaaaaaeobaaaaaliaeaaabqinjaaaaoqlaaabhpqjaabnohooaaagbiqiaaaadqjaaaaaalpgbaaaaahplaaafbalqcaakqqqhaaaabiqcaaafnqqaaalqpmqaaadibiqaaaaaaiqdaaaaaiqeaaaaahqhaaaaakqiaaabkqqbaaajqnqbaaaaaflaaaaadmmfaaahqqkeaaadlnaaaaaalfaaaaaapaaaaaagolbaaaapfgpaaaeqaajdaaijaaeiaahiaaeiaaeiaajeaabncdoaaaafopeaaaagpndaaaanopmaaaaolnpfaaajqpiaaacqqqcaaaiqcokaaafqjolaaaaioncaaaafmbaaaaapohaaaaanbmaaaackaoaaaaacaqbaaaaagpaaaaajqpjicaadlinmeablpqjaaadqkkqbaaacbolaaaaaoqhaaaaanqqfaaaaacqiaaaginpfaaapqmfaaaaflmfaaaamgcdaaaajqqeaaaamqqeaaaamqqeaaaamqqeaaaamqqiaaaagmlhaaaafoliaaaepcqqaaaimamqaaacpqqpeaaaaekqcaaaaaeqcaadnioqaaaahpmfaaaapqmfaaabqplhaaaeqjaaaaaiqomhaaahqokqdaaabakqeaaabkqkaaaanpfaaaaeqqqpdaalqoiibaamodaaaaaiqeaaaaacqjaaaaaakmaaaaabolaaaaafqdaaaaaafpndaaaampmoaaaammooaaaadqodaaaajopdaaabpfimbaaaqeeqeaaafqqmcaabhokaaaakmfjhaaakgagpaaafllopbaaachbkfaaaaaajfaaafdanfaaaeoomcaaaalhaaaaaiphaaaaaniaaaaaaqoibaaafqkkobaacpdamhaaaknbklaaaakqpfaacqqqqeaaeqgihbaaeqhcaaaaeqqqgaaaafekpaaaaaabogaacoeeqiaadnqqpbaaagqqqmaaankiqfaabpbjmaaaaeanhaaaakqqqjaaahomidaaadpfaaaaaipaaaaaaagqcaaaacppaaaaapqdcdaahqhdplaahqooqfaabhmqkaaaaahqeaaaaakpaaaaadlqnaaadppnqaaagicjoaaaaehpofaaeqqqogaabinmaaaaabqeaaaaadpbaaaaaanmaaaaagqeaaaacqkaaaaafqkaaaaaippgaaaadqonkcaaamqnqmaaabkqoeaaaajqjaaaadpfqaaaahmhmaaaabqqfaaaacqobaaadqijlaaaamnemiaaaaioqoaaaaqlaaaaacqqcaaaadqqgaaaadqpcaaaacqqcaaaaeqpaaaaabqpbaaaaamqcaaacpqqocaadqojkbaahqgaaaaadopgaaaaabnmaaaaaaiqaaaaajqlaaaadqnbaaaaaepeaaaaadqjaaaaacqlaaaaaaqnaaaaacqqcaaaaafpkaaaaemoqnnaacnqqpiaaipqlaaacqkeoeaagqcaiiaakmaalgaajlaapgaaimahpbaacphpjaaaakqmbaaadppdaaaaiomkaaaaflgoaaaaaahoaaaaaakmaaaaaapjaaaablqmifaafqqqqqaaaaaflobaaaknipcaaljejmaafqqqqgaaapqnqdaaacdbpaaaaaaffaaaaaagaaaaaepmcaaacphlkaaaeqaapbaagkaakiaaiiaagiaafmaaliaacqhiqcaaagpqiaaaakqqhaaagpjomaaadfaniaaaaaknaaaaacqeaaaaamiaaaaaaqnlidaaamqqqfaabmokaaaafqqqeaaaaaeqeaaaaahpbaaaacpjaaaaajpcaaaaaqoiidaaakpnjeaaajqqncaacpcddaaahjabeaaaimhnohaagqiafiaabdaajgaaadebpaaaahqmhaaaaioqqaaaaoniiaaacqgaaaaagqnqnaaadqqmqhaaaebcogaaabgqlaaaalpibaaacpqqncaahqniidaaeqeaaaaaaqlaaaaaamqdaaaaacnlaaaadipiaaaacppbaaaaajqqqkaaeqoillaalqhaaaaafpqgaaaaabopaaaaaaiqaaaaajnoaaaaamqhaaaaaenlhaaaaoqnqcaafqeafhaaioaaeiaagjaaeiaacobaigaaanmjpcaaadqmfaaaakmkaaaadqqqeaaahpdinaaaimaaobaaimaahiaafnaaeiaaaoiakiaaahmnmeaaajqhaaaaaonqcaaaahjpiaaaaabnjaaaaaaohaaaaaeqfaaaahqqigaaajpmqqjaaahkaaaaadpfaaaaallaccaafocbnhaahpciqdaadoqqiaaaaahqaaaaaagqcaaaaaipbaaaaamoaaaaadqhaaaaagqcaaaaahqqnfaaapqjjoaaadojcqcaaahpqlaaadnkbaaaadqqeaaaabqqcaaaagqqbaaaaeqqbaaaaeqqdaaaahqqaaaaacoqfaaaacmpdaaaappnpaaacodbmdaaeiaaiiaahkaajfaabnfdpcaaahqopaaaaakoeaaaaejnfaaabqqmlaaaalifqaaaahknkaaaaeqnaaaaanpmaaaaaljofaaaaakqiaaaaimnbaaafmcgnaaalfagmaaahkenpaaablmhmeaaaaaaejaaakfadnaaagmqnkaabmqqjaaalpjhqdaandbkpbaaaalqiaaaaafpqfaaaaaaknaaaheipjaaanqqmbaaaammaaaaafqeaaaabolaaaaagqdcaaaanmimaaaapqpqneaaejoqhaaaaalnaaaaagqqqqkaagkioqdaaaaeqiaaackopgaaagqqqhaaaapjaaaaagqgaaaaaknbaaaaadlnfaaaakmfqaaaahkgpeaaacnqogaaaaaahjaaaaaaelaaajhailaaadjqqgaaaanjaaaaagqcaaaaamjacaaahpbfpbaaokelmdacqqqqncaadeloaaaaaapeaaaaaajqeaaabjqncaaaoqoiaaabppfqjaaafqqqiaaaacnqbaaaaalnaaaaaalnaaaaaabjqhaaaenqqcaaiqpnqdaadhaiqcaaaaaiqfaaaaaiqeaaaaaiqiaaaaamqhaaalkmolaaaqqqqhaabqqqmaaabfclpaaaabacqaaadmadpaaagpinlaaaajojcaaaabmlbaaaabqqeaaaadqpcaaaajqmaaaaamqfaaaaaoqgaaaaajqiaaaaaclnbaaaadpgaaaaboneaaaaeqfqhaaaiqiqjfaakqoqqjaadlqlcaaaaeqiaaaaafpeaaaaaaqmbaaaagqohaaaaopblaaaaqpaobaabqkaocaaapndpdaaajqqpaaaaanqiaaaagkidaaaagqqjaaaajqqgaaaahqqkaaaalqqiaaaahqqjaaaakqqgaaaaejmlcaaagpjaaaaalqqnaaaakqqqhaabqialiaahobakiaaimaaneaafqijnaaaagmnfaaaaakpbaaaafqqkaaaaoggpaaaeqeapdaafpfalfaaamlanfaaaiqqqdaaabiniaaaadkqmaaaanmacaaaeqcaaaaaaqoqocaagqmfqfaabmbaohaaaadnnbaaabnkbaaaahpoiaaabphfofaaapiakhaadqgamiaafqcamiaaeqdbqeaafqkomaaaaippcaaaagmnmaaaaomhqbaaaggojaaaaaolbaaaaafqfaaaaaagobaaakidqbaaaeoqmaaaaeqgaaaaahqfaaaaammbaaaaaqiaaaaaeqlcaaaafqqqnbaacqopqfaaafpohaaabkpqlaaailehoaaahbcnhaaaaakqgaaaaaabofaaaaaahjaaacadlhaaapqqhaaabmqnhaaamleepaaaidagocaaaajqiaaaaabfndaaaaaahiaaaaaajkaaakknobaaadpqpbaaajljqdaaabadqdaaaaajoaaaaeppqgaaacmphbaaaaniaaaaaeobaaaaaeogaaaaakpcaaaaaqlaaaaaanlaaaaadqmidaaacqoimjaaaqnemmaaagpqmbaaaeoqobaacoqqiaaaeqqodaaaeqqkaaaaamnmaaaaboqpdaaaakqqmaaaacjpqiaaanqqfaaafpglnaaaaccniaaaaeqpcaaaadlpqfaaaaacplaaadejqgaaapqqkaaaamqqqpaaadecipaaaacellaaagpqqmaaafgphcaaaaknaaaaaeqcaaaaaolaaaaacnqqqlaafqkfebaagqhdaaaajqqqgaaadielpaaaaabmpaaaaenqgaaacqpiaaaaaakpaaaaalpdaaaahpeaaaaamlbdicaaemppqjaaaaiqicaaaakmaaaaaamjaaaaaafpdaaaacqeaaaaaimacmaadqbalkaajnadqfaanpqqmaaafmoqeaaaaagpcaaaaanjaaaaaaopbaaaaanqaaaaaalqaaaaaakqcaaaaaoqbaaaaapqbaaaaampaaaadpqiaaaajqlpcaaalkeqcaaacegqbaaaaaknaaaaaconaaaadqqqqnbadqmimlbaadmhaaaaaommeaaacoabnaaabmaahfaacnaackaaapdadoaaahmilmaaaclqlcaaacmqkaaaamhbneaadqaimaaaeqlobaaaahqgaaaaagmpcaaaaihneaaaadnqdaaahqqqlcaafqmigbaajqbaaaaacqpdaaaaafqobaaaaacqkaaabhnqdaaaepqgaaaaalkmeaaaamnjqbaaahnlqaaaabqoeaaaakqnaaaaaohmhaaaeoemnaaablomeaaaaholbaaagpghkaaalhacmaaafeabmaaaaaadjaaaaaaldaaaaajncdaaahqqqqgaahokaaaahpejlaaajnahqaaadpqqqdaaaaeemiaaaaaaemaaalfahnaaafnqogaaafmneaaadqkcfjaaapolpdaaahqpbaaaadqqeaaaaionmaaaammnlaaaahqlcaaaacmbaaaaalmaaaaacqeaaaaagqkkfaaafqpmogaaeqdaimaaaojelnaaadoqmdaaadpeaaaaamqcaaaabqhbaaaadqbgbaaadpimndaacqcahmaaanjejpaaadnqpfaaalpqkaaaiqipqaaafgkqiaaaaeqlbaaaacpjaaaaaajqcaaaaaiqfaaaanqpaaaaaglngaaahoghnaaakhahkaaaenmpkaaaabeamaaaaaaalbaaaicamaaaagopmaaaaamkaaaaaeqfaaaaaphcobaagqcjqlaajojqpgaafqqqbaaaaclnaaaaaamnaaaaahpqmaaaeqlmmaaachbnlaaaaanqgaaaaalpqdaaaaabpiaaafqmpiaaahqqncaaaahnkaaaaknfnaaahmaiiaaaggdpbaaaaacnjaaaaaaalhaaafjbcmaaaajpqjaaajnopnaaaqnmmfaaeqaaaaaaiqqlbaaabhiqmaaaaaajnaaaamimkaaaakqndaaaakoaaaaabqhbhaaaaphmqcaaakqqeaaaaajoaaaaaaokaaaaafqcaaaaalmaaaaaaamkaaaaaephaaaaapeaaaaabqhbaaaaeqoqnbaabqabklaaaojbimaaackqqfaaaaaklaaaaaaqnaaaaahqjaaaaanqdaaaakqqaaaaapqqeaaadmgqgaaaaaaknhaaafopeaaaaiqqoaaaafqqjaaaaapqbaaaabqnaaaaalpofaaaammipbaaafqqqcaaahqmaaaabqhndaaaapckgaaaaeamfaaaaaapbaaaaafnaaaaagpoihbaagnmmpmaajoqqcaahpheoiaaaaafpeaaaaaqeaaaaaapeaaaaaahmaaaapcioaaaakpmdaaaamiihaaadqqlhaaacobaaaaafofaaaaacpqjaaaaaacqcaaaaeiqeaaaalojaaaaafnpgaaacqjqnaaaeoakqcaaeplpqbaaahkdniaaadaamfaaanleqeaaahoqlbaaaagpbaaaadqjpdaabphfpaaajqelokaajqqqqjaaaceqcaaaaagoaaaaaahkaaaaalqmcaaahqgknaaaacadqaaaaadmjaaaaakqmaaaadadphaadqhgoiaabjpqmbaaaipmeaaafoelhaaaaabodaaaacpobaaaaainlaaaaaaanfaaamcdmhaaanqpiaaaakhdaaaabpmogaaafmacnaaaemaaehaaifaaeiaafiaafkaaaodeogaaahqqkaaaadphaaaadplbbhaaiqcanpaaiqnoqfaaaijpnaaaaaiqcaaaaammaaaaadqeaaaaafmaaaaaaokomaaacqqilcaadqlajdaafmcameaabmaandaaanginaaaadomdaaacqqqmaaabjfmqcaaaagpocaaabqqbaaaaamqbaaaaagqgaaaaamqfaaabqqnbaaaaadpfaaaabplaaaaakpcdaaafqegqbaakpejqcaamqqqncaabehqeaaaaaepaaaaaaandaaaaalneaaaagoeqbaacodgoaaagqlmmaaachoqoaaaaaamiaaaaaapdaaaaamlbaaaadqnkaaaaijbmaaacqjakfaaeqiahiaabqdakhaaainjqgaaabkqnbaacipqkaaalqkepbaamnaanfaalnaaphaaiqaapgaagqbfqcaacqgpmaaaahqobaaaabjnbaaabmofaaaacqfaaaaafpadaaaadqqqpdaacqlbjlaaalngmlaaaagqpcaaamqqfaaadniopbaaaaanqaaagqqqqnaagjlqjfaaaaolaaaaahqcaaaaankaaaaaaepqgaaaanllpaaaapnpqhaaahqqlcaaafpqcaaaaqjmlaaacqgiqaaaahoniaaaaflndaaaaqnpjaaaeqannaaablqppdaaaaaamhaaaaaagmaaagecjlaaagnqqgaaeqqdaaaalollaaaalhcqbaaaaadqaaaaaakmaaaaadqifdaaamqqqqaadqpiheaaafmqkaaaipfmnaaaaadqeaaaaafqdaaaaacpiaaaaaacohaaaaaanlaaafqqldaafqqqlbaaeqpkibaaeqmaaaaabnqfaaaaagqnaaaaaakqeaaaaenqcaaacpqjaaaaagqpcaaaahnqeaaaaabqdaaaabkqgbaaajqqqiaaabqieaaaafnaaaaaalhaaaaaaafiaaaaabpkfaaaajlkkaaacpcogaaainfoneaalqqqodaaaadqaaaaaahkaaaaaaipaaaaadpdaaaaamkabaaaeqellaaalpcokbaanqqqnbaaaemmaaaaaaljaaaaaeqqqmaaaemlonaaaaaapjaaacikqjaaahnqofaaaadqfaaaaakpaaaaadqjaaaaahimgaaabolmpaaadpaakfaaejaaieaaiiaanaaahjajlaaacokofaaaajpgaaaaaanmaaaaaaoqbaaaabpqbaaaaeqqdaaaafpqjaaaaaampbaaabljqlcaaalqqqqaagoqlaaagoheqeaahhafqcaaaaoqfaaaaaenlaaaaaaaliaaaacekmaaajqqldaabdppcaacqqmqgaabphgoaaaafookaaaaahqhaaaaagpniaaaaimhqaaaaepqoaaaabhnkaaacnooqeaaeqfmqcaaaglmqfaaaaaapiaabbaanlaaamieniaaaahpqkaaadlnbaaagqlngaabqialeaaaeeaqaaaaaaflaaaaaaijaaaaaamjefaaabonmpfaaadobaaaaanmbaaaahqfdaaadplfqcaafqllqgaaagmqndaaaabphaaaaacqhaaaacooaaaaahqhaaaaanmaaaaabqiecaaaeqqqpdaacqmegqcaanidgqgaacnoqmbabkplbaaadiilmaaaaafopbaaaalpcaaaaaepcaaaaaamkaaaadekqbaaanqpkaaacloojaaadkhkqdaaaaenmaaaaanpcaaaaapjaaaaaajpaaaaabnjaaaabpnbaaaaacmeaaaabmqqdaaahqgenaaaiqganfaabqfahjaaaqiaimaaanooqkaaaeophaaaaagpmbaaemqmqdaapqgeqdaaefbpmaaaaahqkbaaadcephaaampiloaaabipqlaaabikplaacopnqhaaagagocaaaadlmcaaacqqpiaaadnpcaaaaankaaaaabqfaaaaafmqpcaagpjkpeaadodboeaaakqpnbaaagppkaaaapdcpdaaaqiboeaaaepqlcaaaahoaaaaaboiabaaaioajlaabpgbokaaipaiqbaakpjppaaafpoqgaaaaaipcaaaaiqqbaaabmkqfaaaaadqgaaaaagqcaaaemoqmfaamqqomfaaagnaaaaaaliaaaaabmqkbaaaimdliaaamngmiaaadpqqqbaaaaaangaaaaaaglaaanaafmaaamqqqiaaemnngaaagoinqaaaaaalqcaaaaaqpaaaaaamqdaaaaaeqjaaabemqiaacnqmgaaaaacocaaaaaoiaaaaakjaeeaaeobbpiaaeqflqcaagqqqlaaaaeamgaaaaabnbaaaadobaaaaammaaaaadqgaaaaafqcaaaaagqcfcaaaeqcmpcaaboncnlaaadlqneaaaaamfaaaaacqmaaaabmqlaaacmqqkaaaglfpgaaaaabqjaaaaacqlaaaaadqiaaaadpfaaaaafqkaaaaagqhaaaacmqjaaaaiqpoaaaaagdqgaaaagimpmkaacnqqplaabilnpdaahqkkqfabndajoaadpacpeaafiaklaaaaacpeaaaaaioaaaaaanhaaaaacpgaaaaalqeaaaadqhaaaaaeqgebaaagqqoqdaacojaljaaakoipfaaadnqiaaaabmkdaaaahqqhaaaamqqdaaaaoqqcaaabpqqfaaaapqpcaaaalqqiaaaabhmkaaaabmqiaaacnqqiaaanqoqmaaalghqcaaaaalqbaaaaannaaaaaapnaaaaaannaaaaaamjaaaaacqqaaaaadqqbaaaaeqnaaaaadqlaaaaafqkaaaaacqkaaaaaalnaaaaaeolaaaadppqjaaainadpbaaimaaigaaimaaiiaafnbaiiaacpompgaaafqpiaaaclqqibaacmjjqkaaaaaeqjaaaacpqaaaaadqoaaaaaanqdaaaelqiaaadpmeaaaaaahoqfaaahqmqiaaaecbqeaaadmmqiaaamqqpfaaaffngaaaaacoaaaaaajiaaaaadqmbaaaadqqfaaaacqqfaaaaaqqfaaaaeqqcaaaaeqoaaaaagqoaaaaacqoaaaacnnljaaakqqqpkaalqjaaaaadpqiaaaaacloaaaaaaiqaaaaabllaaaabqpeaaaaaeojaaaaanqqkaaaeqefqgaaioabpfaagqaaneaaepbhqbaacpoqhaaaaenjaaaaafqoiaaaaeqqhaaaaoqqiaaaaoqqiaaaalqqfaaaakqqiaaaalqqodaaagqqqdaaaeqmbaaacqqliaaadqnbocaaeqaaneaaepaaniaabqbaofaaakihpbaaacnqiaaaaagoeaaaaencmaaaaigamaaaacmgoaaaabmqjaaaanlglaaaajlchiaaaafkpnaabmqqpaaahqjedaaakpbaaaaalpihbaaacnqqpfaaaaaanoaaachnqjaaaoqmfaaabiilpkaaeqqlmgaaeqeaaaaabqpiaaaaaekqgaaaaaammaaagpjnkaaabnqneaaaagkjeaaaaokqqbaaepbjqaaadqqqiaaaamoqfaaaambjmaaaaqgojaaaaimgbaaaaconbaaaaoqnlaaaeqlbndaafqdakjaagnaajlaacpabpiaaalmppbaaacnqfaaaagondaaaaokhnaaaenaamdaaflaahgaaelaaeiaacmaaggaaamicocaaaepqjaaaagpqqdaaaoqggbaadofaaaaalpieaaaabkmqiaaaaaafqaaaaafnoaaaaeqodaaaaepndaaaenoknaaaiqiinaaaapmplaaaagqnbaaaalppcaaaamipiaaaafpqfaaaaepqmaaaagjmkaaaaaakjaaaacepkeaacpqqphaaainjaaaaabqeaaaaagnaaaaaaflngaaaepihqdaaihaeqbaaelbkqeaacppiqeaaaaaangaabqjamfaaaelqqcaaackqgaaaakqqoaaaapkqqcaaamqmniaaabhbklaaffaaimaadpkclmaaadkqqkaaanodaaaaeqplaaaahmeqaaaadgeqaaaaaajmaaaaabohaaaaboqkkcaaalmoogaaaamofaaaaglepaaaaijiqdaaadonneaaaaaakhaaaaaahiaaangbhjaaabkopcaaagqqhaaaanmpkaaaadgnjaaaaiqqpgaaabjoifaaaaljaaaaaeqdaaaaakkaaaaaakqnmpfaeqimqgaagmcqhaaabfjobaaabhqmcaaaiqqmfaaablkaaaaaaogaaaaaacnpbaaabonpeaaafocpaaaagoinaaaaahqmbaaaabpknbaaaenengaaaalqobaaaacofaaaaanpaaaaadqdjmaaboiapnaalqkiqkadqqqqpdaaaacqmaaaaaeqhaaaaknoiaaaanjfmfaaenaaeiaaeiaaeiaaieaancaaieajkaaaemmnbaaabllbaaaaakpbaaaaalqbaaaabqqbaaaaaiqfaaaaaaokaaaaaakoaaaaaflpgebaakqqqqkabmqncaaafognmaaaaadphaaaacqiaaaaabmqlbaaaaafphaaagaeohaaaqqpibaaaafoaaaaaanomaaaahngnaaacqdklaaagqnqqfaacijqlcaaaadqaaaaaahmaaaaagpmfaaaaiqqnbaaaiqqmaaaaiqqkaaaaqqqfaaafqqqbaaadpqqcaaaakqpdaaaaablhaaaaalqfaaaajpphaaafqdqeaaaknjqoiaadpqqngaaaaaqdaaaaaaocaaaaipohaaaamqoqaaaadpoobaaaalqbaaaafooeaaaamgiiaaabqcjhaaaajqlbaaaabiopfaaboiboiaahmahqiaaeommjiaaabdajiaaaaaangaaamkeqaaaaciqhaaaaemmhaaaaqqqfaaaaqqqqaaaeqqqmaaaeqqqmaaadpqqjaaaamqqiaaabhmlfaaaafpphaaacqlqqiaacqfeqiaabmqqkaaaahqqfaaaapjokaaaaomqiaaaafombaaaachpnbaaaomjoiaaacaamiaaaaaangaafqqqqfaacfhnocaaaabpfaaaaaljaaaaafjnqgaaammhqfaaaaagqdaaadmpqoaaahqpfbaaaakkaaaaacpfaaaaagoaaaaabilnmaaafjaeqbaahfafqfaabnlngiaaadebeiaaaaaahfaacibcoaaaainldaaaajqqmaaacqijqaaabianoaaaaanqfaaaaaiopfaaaaaajoaaajgalpaaaiqqqgaabppdaaaaipmoaaaaiigqaaaaaaipaaaaaammaaaaabqkkfaabnqqqlaadqmifbaackoqmaaakmhkmaaaaaankaaaaadqdaaaaankaaaaafqbaaaaaopmqkaabqnjdaaaanqpcaaafofphaaaacamhaaaafjqhaaaaiqqqkaaacqdaaaaainaaaaaaphaaaaaaacobaaaaaoiaaaaaipbaaaaangaflaadpaakjaajnehqdaahqqqnaaaadcqgaaabhnqnaaahqqqoaaabhqkbaaabqpaaaaaaipodaaaaabopdaaabfnqhaaaipkgaaaadkodaaaeqnplaaainbnqcaagqooogaaafhbliaabibaiiaacqliohaaafmojbaablqneaaabphoobaaaaagpbaaabkpgaaaafpohaaaabafqdaaflbbqeaaakpqkbaaaaafpbaaaaalqbaaaaipqdaacnpfqaaaiocdqaaaaaaepaaaaaafpaaaaaafqbaaabojaaaaaindhbaabqgfqdaahnaoldaamnfqqjaanqqpgaaaadmoaaaaaapkaaaaaboqiaaaackfoaaaaachpaaaaagqkaaaaaadoeaaanaaemaaangeinaaaamqpgaaabgijdaaanpmlhaaanlajhaaafpppaaaaboqqaaaaljaqbaaajkknaaaadljcaaaafopcaaaanojkaaaapicpdaaalmjocaaahqocaaaanoqeaaadpiokaaaagqqiaaaahpqpaaacpcfqbaaaaaknaaaaadolcaaagqqqiaaafnhaaaaadpbaaaaakmaaaaaaajjaaaaadqjaaaadokacaaakqfhpbaaclpqnbaaaahqdaaaaagpaaaaaaeqfaaaacopdaaaahqlaaaaanpbaaaabqlaaaaacqjaaaaacqqqjaaaanqkqhaaadpqqeaaaadqdaaaaakqlaaaaeqqiaaacomqfaaakqoqqlaafmnqidaaaacpdaaaaaemaaaaajmogaaaaqgaaaaacpaaaaaaipmqjbaabigcmhaaaaaalhaaaaaipcaaamojcaaaaabpeaaaabnobaaaajpfhhaaeqgbqiaaopagqcaalqnoqeaaafipobaaaaapmaaaafnhaaaaammocaaaamamgaaaagbpdaaaaaglaaaaafodaaaaalqicgdaaeikqmbaabnjaaaaaiqeaaaaaqlaaaaacqkcaaaahqqqkbaaeqgcohaaalpmpiaaacopgaaaagqqmdaaanmkqcaabqdklaaabhbqdaaaaahpebaaakqqqeaaacqidaaaagqdaaaaadokdaaaakonpbaaameeqeaaagppqiaaabiioiaaacaajlaaaqkimmaaahmoogaaacppdaaaaioqlaaaaaaloaaaaaalodaaaemqqhaaalqmbaaaabogaaaaaembaaaaakqpicaajqmijdaanqjaaaaahqqkaaaahniqeaaaaabqfaaaacmpbaaaanqgaaaaaeqgaaaaampbaaaabqlaaaaaiqdaheaamqglqhaahqqpdaaaaeqkaaaaaeqgaaaaafmqpaaadqijqaaaeqoqhaaafqpfaaaaipgaaaaaeioaaaaadkqbaaaaagpcaaaaahqneaaaahqqjaaaabqqjaaaadqqjaaaaiqqiaaaakqqeaaaajqobaaaaemoiaaaaenqoaaacoqmeaaanqfaaaaalqkbaaaafpqfaaaaacpjaaaaafpjaaaaaeqfaaaaakmaaaaaaiqbaaaaajqbaaaaamqfaaaaanqkaaaaabkpaaaaahmqmmeaahqqqqlaaaofaaaaafqfaaaaanmabdaaeqfbplaakpenqdaaiqqqkaaaclmpbaaaaaqjaaaaadnnbaaaakpqhaaaafdpkaaaaaaqpbaachaeqiaafnaaojaaaoljqiaaadmniaaaagokcaaaappnpdaacqkanjaabqfamfaaaqdangaabpfgnbaaaqlokaaaahqlbaaaaacoaaaaaakjaaaaabpilaaaamhmiaaafqmpofaainjqndaaaaaqeaaaaaaqgaaaaepqnnkaamnkpocacqgcogaabfajlaaaahmqogaaaipplcaaacqiaaaaahpeaaaaagjljaaanqpppaaaefcpgaaaaadpgaaaaaagpgaaaaaafmaaaafnqjaaadnmhbaaadoigeaaalqqqpbadqdcpgaafiajoaaaahjpneaaakqqpdaaaanhaaaaagpcaaaadqpgaaaafooqaaaaaagoaaaaaanlaaaaafqdaaaabokaaaaajqiikfaaeqqqodaaacqiaaaaaiqgaaaaapkaaaaaeqcaaaaaiqqqocaaiqheqiaabqjgqeaaadmqmaaaaaalpeaaaadqqmaaaaioqmaaaafkqgaabhlqnaaajqqobaaadioqjaaaaablqmaaaboqqpbaaloinlaaapgaodaaafbfnbaaaanqqjaaacqpjbaaaaljaaaaadqcaaaaacnnbaaaaiqoeaaaafqkieaaabqqkcaacpnmaaaafmdpbaaaaodneaaaadpnbaaaacnqiaaaanhhnaaabhahncaaabkqqnaaagnqcaaaabflaaaaaameaaaaacoaaaaaaalqqkaaakmjpjaaaniamfaaagaemaaaacpqqjaaagnpjbaaaajjaaaaaboeaaaacpqgaaaafqpoaaaafnkoaaaaaammaaaaabqhaaaaakpcaaaadqkigbaacpqqqhaabknjcaaacmemkaaaaofllaaaaciipcaaaaaamfaaaaaaemaaaebailaaalqqodaaaaepmaaaafpqlaaaiqqqeaaaollqcaaaaahqaaaaaajqcaaaaajqdaaaaafqfaaaacpqjaaaadnlqaaaaacnmaaaaajqlaaaddbgpiaalnaakmaadqmhqiaaadpqkaaaaaomcaaaaagiobaaajlanfaacqiaiiaafnaaihaagnaaleaaamkgoaaaablohaaaahpqmaaamqlqnaaapqqofaaaiqmaaaaaacmjaaaaaajnaaaaacqiaaaaakmbaaaaahnpfaaaaiqqmaaaahqpdaaaagqfaaaaafqcaaaaaiqgaaaaammnaaaaafnkaaaaagppbaaaeqnqeaaaklcqcaaabbkoaaaaabogaaaaagobmjaaalpoqjaaaiqmfaaaadillbaaadqqmaaaacpqmaaaaaqqhaaaabpqkaaaabqqgaaaadqqfaaaacpqgaaaaahqcaaaaaplaaaaalogfaaaeqhoncaakqnqqkaaipoqkbaaaajqbaaaaajpbaaaaaliaaaaafqhaaaaakoaaaaaamjbdaaaaoopqhaaakqpmmaaagqnomaaaajppdaabmnnaaaaelgdaaaahligbaaafpmnmaaaaaaaneaaaaaaiiaackihpdaabnqmfaaaafqfaaaaamobaaaaapkaaaaadqjbaaaahqqqjaaabqkiqgaaamofjnaaaeppmdaaaajnaaaaadpgmaaabmifoaaagoamhaaaogcqjfaaqnnqpeabpqqmcaaaddneaaaaabmmebaaannnoiaagpaamhaacqnmnbaaaaoqjaaaagkcqaaaalifqaaaadmqhaaaalienqdacqqqojbaengqeaaaacpkaaaafnqomcaaippmmcaaapjaaaaaaqhaaaaaakqocaaadqjioaaafqdcpgaafqdamkaahoaamlaahqbdqfaaeqhmlbaaakqodaaaahofaaaafqqlaaaacocoaaaaaafqaaaaaaiqaaaaaalmaaaaalqoikaaahmmmpcabjqpkaaagqihqdaaaloqlbaabnqgaaaaipqdaaaafoklaaaaaphqdaaaalqiaaaaaajjaaaaadpeaaaaakmaaaaaamiedaaaaoqmofaaamkaenaaajlagqbaaaiopiaaehnqqeaalqojcaaaofaaaaaamiaaaaaajmaaaaaacnqjaaaabdoqdaaaeoqnaaaaakpingaaanoopcaabpanhaaachjqnnaaakqlhcaaaeqcaaaaahnaaaaaameaaaaaaloqkaaagpigeaaafmcaaaaamqpbaaaadllgaaaaaamkaaaaafqjaaaaanqdaaaaaigaaaaaagoaaaaaagqdaaaaakqjaaaaabgqcaaaaaanhaaaaeiooieaajqqqqnaaaonbaaaaeqlaaaaamqbaaaabpqobaaaeqmimhaacpiaiqcaakojppbaaboqocaabkqdaaaafqoiaaaaklimaaaabbimaaaaaamiaaaaacpfbcaaakqoomaaaoqqnhaaabkhaaaaagnaaaaaanfaaaaacqbfcaaadqpljfaacqgacoaaakkbfpaaabmpogaaaaoojaaaaeqqkaaaanqpcaaabpqlaaaahqqfaaaadqqhaaaaaqqiaaaaadmmaaaaeoqqmbaacmhoqgaaaafqkaaaaaeqhaaaaaeqgaaaaabplaaabikqkaaafqqpbaaaahqonkaaakmkqeaaapfinaaabhbqdaaaclnqmgaaempolcaaadqdaaaaajnaaaaaaeqphaaaagqqgaaaafqqeaaaahqpaaaaalqoaaaaagqoaaaaagqqfaaaacmqdaaaacobaaaaalmbaaaabpeaaaaafnaaaaaahmmqncaaeqmgglaaaojafnaaadlpobaaaoqnjbaaamkjqdaaajonnbaaadnqgaaaafqmjaaaaniogaaabqlpbaaabnqgaaaaaabofaaaaallaaaaajmbaaaafpbaceaaohaankaapqqqqfaadiipkaaaaadpcaaaaamhaaaaagpbbaaaboikiaaagpanmgaaopmqqjaakqpqibaaaakqbaaaaamjaaaadpiigaaaeqqqncaadqjcaaaacqqpdaaaahgmjaaaaabokaaaafopcaaabpobaaaaabkoaaaaaioldaaaaqccaaaadnaaaaaaenagkdaadpnmkmaaakqefoaaaajpojaaahnqlaaadqfeocaailbepcaadmoqiaaaaiqpbaaabpflmaaadqfhqbaaafoqpcaaackqeaabkqqpeaaaqqkbaaaapqqhaaaaflfpcaaaaaaljaaaadkqjaaaacqpcaaaanqqpcaaaonlqcaaalnpgaaaafqkaaaaakopaaaabodphaaaglapgaaabnqpdaaaaijimiaaamokifaabocaaaaagqmmiaaabeehphaaaaaakhaabmejpbaaajqodaaaaioqqpbaaggfmmbaaaclmdaaafojaaaaajqjaaaaablqhaaaachqhaaaajnfaaaaaajpqjaaaknemhaafobcpdaaeomqpaaaabbnhaaaaaepbaaaaaliaaaaaameaaaaaablofaaaajqqfaaakqqqbaafqqqqaaabflqqaaaaafqqaaaaaalqaaaaaalkaaaafejkaaaakilqcaaaimoobaaafphaaaaaomaaaaabondaaaaamnfaaaaahqfaaaaabjpfaaaaolflaaaepbeoaaaagbnjaaaaaaknbaaaaaaikaaamjeepaaabkqplbaaadogaaaadokbaaabnkaaaaajobahfaalpijqkaahqqppcaaaaamlaaaaadqcaaaaadmkaaaabogpaaaaaqgkaaaaaoqcaaaadopdaaabqejjaaaaenehiaaaadklpcaagpqplaabpoiihaaeqfaaaaahqiaaaaablqiaaaaaaplaaaaaaolaaaaajqfaaaaaflihaaadqljqeaaaodhpaaaafppdaaaakpobaaaenajhaaadlfnhaaaagkgaaaadqnpqlaafqomikaacqmaaaaaahqmaaaaaahqiaaaaaanlaaadgiqhaaacppjaaaaadnqnbaadpnkqcaaekaeqbaaaadlocaaajqqqiaaajmqaaaaabmlaaaaadqiaaaabkncaaaakqqmaaaajjiqaaaaaagqcaaaablpaaaaaeqncaaaaoqqqnaaajnlkjaaagnqkaaaenfeqaaaaabkiaaaaamqdaaaaadhpbaaaaaajiaaaigdlhaaaeoqlbaaaimqqeaaapgkfaaaemcigaaaiooinfaadhaaiiaaaaaamcaaafcfmaaaahppcaaaaajndaaaaipmpcaaamiapeaadnaakhaaijaanhaacqehqfaaaooqpbaaabmoeaaaadqobaaaalqgaaaaapjbaaaadqoqmcaaeqonloaaaqfdhqdaalmiqkaaacoqmaaaadqlaaaaaaqqgaaaaanqhaaaaalqkaaaaamqgaaaadqqcaaaafqpaaaaadnpaaaaahqpeaaaaoqjpcaabpmbjiaaeqaahkaahnaaklaahmacpgaadpmoobaaakqoeaaaahnlbaaagomojaaafodkjaaaaipocaaaaboqgaaaajjdpeaaamfbliaaahqqjbaaaajiaaaaabqcaaaaagoaaaaaajladaaaaninnkaaamqianbaagqfjnaaaaipoeaaaaaiokaaaajhjmaaajiamjaaeqimqcaafqqkpaaaaeaflaaaaaaijaaaaaakkaaafqpfaaaacmpqaaaaaaoocaaaacqjaaaaalqcaaaaeqiaaaaanqliidaagqqqqhaaalmcaaaaapincaaaahljjaaaemmqhaaackmjmbaaaaaahlaaaaaaaqcaagmmnlaaaanjaaaaaepdaaaaaljgeaaafqdnibaaoqjqqjaamqqqldaaaemoaaaaaamkaaaaaenqoaaaanklpaaaaaajlaaaabgoqiaaalqpifaaaclkaaaaabogaaaaafqcaaaaaenqqhaaapkhqbaahmamhaaajfdqcaaaclqqmhaafkqmidaaadpcaaaaagoaaaaaaclpcaaaamgljaaaelahqaaafgabqgaafeaakhaaakaakfaaancgmaaaaeqmbaaaaeqqjaaaabjkqbaaaafpqbaaaakqfaaaaacqgaaaaaakkaaaalimobaaafnqpaaaaameaaaaagobaaaaaocaaaaacobecaaaeqpmpfaadqgaflaaajlenfaaablqjaaaacnqqqmaajpijqhaakkagobabqfbqeaaaeajnaaaaaepbaaaaaokaaaaadpeaaaaaokaaaaaapnaaaaalqqcaaaadkqfaaaaaaokaaaaaakoaaaaajoqlgaaamqqqqjaackokaaabpjjqbaahjajmaaahhdppaaacpphqbaaabcajeaaafneijaaabkpqgaaafopcaaagqkpiaaabeaiiaaaabhqqiaaanqqeaaaagkjaaaaaaneaaaaafpcaaaabnqpfaaaeqhomaaadmclkaaaaaaoiaaaaadqeaaaablnaaaaajqoqhaabqqpmfaaadnndaaaaoihpbaadqaajgaagnaaeiaaejaaeiaabnaafiaaaohaleaaadpqoaaaafkiiaaaaaqqpcaaahqqnaaaakqqeaaaajqqaaaaakqqaaaaaiqpaaaaacljaaaaablpiaaaamokqfaaaqhnqeaaajpnqeaaaaabpeaaaaaaqeaaiqojqeaaackppcaaaaalodaaaacqqcaaaalqoaaaadqqpaaabnqqnaaagqjpnaaaaaamqbaaaaajobaaajppcaaadlepgaaaaaaqcaaacmnqqlaacmplgbaaadqaaaaaafoaaaaaalhaaaaaaajqgaaaaepgpaaaailjlaaaaiqocaaaalqnaaaagocmjaaafqlfneaaadinqjaaabnqcaaaaiqmbaaaaoqcaaaaapojbaaabqqqkaaaanpnpaaaaiqoobaaablqiaaaakqkaaaaiqoqcaaadpiqdaaaaalqhaaaaadkpcaaakaaoiaabqginiaabpqnkbaaagpocaaafqlomaaafldqfaaaaaoqhaaaaaikqdaabeaamhaahqfgqfaabipqmbaaadmqqdaacqqlqeaaiockqbaaffdqeaaaaalmaaaaadqfcdaaadqmpgaaaapqiaaaailikaaadpimqeaadmadqcaaalkpkaaaaeqqgaaaahjeqaaaamlfqaaaadkjdaaaadodaaaaannaaaaaaqhaaaaafqdaaaaadqhecaaaeqqqqhaabopelpaaafoqmgaaaakkaaaaagqgaaaabokaaaaahqdlhaaamqiqjbaakqqqqgaaaakqaaaaaaklaaaaalqmbaaadqjqfaaaagbqkaaaaafqgaaaaajpaaaaadpgaaaaakqefibaanqqqqgaaaklbaaaabpiiaaafekamaaahikahfaagkaacjaabnaaclaaagleklaaaajpofaaaaagpcaaaafqqcaaaeqmqaaaepghnaaalppqqjaajnmnodaaaaajiaaaaaaiiaaaajqmcaaaaqdfkaaaaneoqeaaaeqqqhaaaadekeaaaaaaigaaambbndaaaipqjaaaadnqfaaagpjphaaaaagqkaaaahoqdaaaajqqodaaaadcpkaaaefmqoaaafnoicaaaemndaaaahoqjaaaaamqiaaaaagqgaaaaajqgaaaaamqdaaaaanqdaaaaapqlaaaafppcaaadqjqfaaafjbqbaaaaakjaaaaabqdaaaaajjaaaaaalohgcaaagqqpcaaacpncaaaaiqpmaaaajobpfaaaonaljaadqlamjaacqdcqgaabnlpoaaaaeqpfaaaagobaaaaamkaaaaadqbaaaaafoaecaaahqqqqfaaeqgajlaaaoifnjaaafnqmbaaaaeplaaaacpqnaaaannlkaaahodomgaaiqqqpiaabijqeaaaaadqaaaaaadoaaaabipqqjaaiqmiifaaiohaaaaajqqmaaaainiqdaaaaabqeaaaaaipbaaaampfaaaabiopcaaacnjoiaaaaaamjaaaacnnaaaaadpqgaaabbamoaaafnfgqbaabjmnjaaabhnodaaakncfkaaameahqaaagkjnpbaaaceaoeaaaaaancaaagafoaaaafoofaaainpqqiaajqqnlfaagqmaaaaabooaaaaaaiqcaaaaaipaaaaadolaaaaajqgaaaaaaapqqmeaaeoakmaaaihbpeaaaaaimaaaabiomdaaagnqncaaaakkaaaaacqcaaaaabjppbaaanoimeaaflbcnbaabealgaaaaaapobaaaaadngaaaaekqcaaaamneaaaaemofaaaalqqqdaadqocqhaaiqhaqgaaeqedqeaaeqfkoaaaaoqqkaaaaeoocaaaaepqlaaaahjjqaaaaaaenaaaabjpqkaaanpqicaaadhnaaaaabneaaaaaglaaaaacmqmaaaahqnqdaaaadfqaaaaadphaaaaalnaaaaagnbaaaaagqlilfaaapqqpdaaaenqocaacpfeoeaaipgbpbaaeqqnkaaaabjqkaaaaeodogaaajkdniaaadpqlbaaahmmcaaafpgkjaaalealgaaadacpcaaaabngaaaaallbaaaabqheecaaalmnolaaaaadodaaaaboqfaabjpqqeaaemhdqeaaaaaeqeaaaaaeqeaaaaagqeaaaaafqeaaaabmqoaaadonpnaaeqpnqeaadqqqqdaaahhooaaaaaamlaaaaaankaaaaaanmaaacmodaaaahqbaebaaanqqpbaaahqobaaaapoqaaaacqbphaaafqgphaaabqojaaaaalmaaaaaanqaaaaadpqeaaaanpqgaaaaddpkaaaaaalqaaaaackqgdaaahqqqqfaaahoaaaaaeqfaaaaaojaakdahpaajpaampikpkaaipmqmbaaaafpdaaaaajnaaaaaekqqhaadqnlqcaabdakjaaaafiopnaaapqomiaaadmhaaaaaapeaaaaadobaaaaaeooeaaaapkknaaafpacpgaaenaaoiaagjaamhaadobamfaaamjgpcaaadoogaaaainmdaaagphjmaaaaaahlaaaaaepdaaaaakqjaaaaaaephaaalcbphaaaiqqmaaaaagoaaaaaeqgaaaaaokbcaaagqemkaaaolaqiaaeqqqqkaablmmqfaaaaaiqeaaadklmmgaaioliieaaikhdaaaaiqopeaaaccagjaaaaaaemaaabiekkaaacpqncaaablqlbaaaglqqhaaabcjqlaaacomqmaaaadieneaaaaaakiaaaemqogaaaoieaaaackmqiaaaeifnqaaaaahphaaaagqkaaaaaafqlaaaaaagqdaaaaakqfaacoqmjaaaajpocaaaajdjiaaaaaagkaaaaakpcaaaacklpcaadbaaoeaaknhcmeaaahoqkaaaadpobaaaanqqgaaaaeeqiaaaaabqkbaaahqqqiaaampqgaaaaaolaaaaaembaaaaaknfaaaadqqqkaaaiqbgqfaailaajmaakiaaimaailaailaadqkipjaaajqqkbaabkqpcaaabmnqeaaaaaaqiaaaahlqniaaiqqqqgaackqjaaaaadqeaaaaakpcaaaaaeqbaaaaamnabbaadqifqgaajqgoqcaalqqqjaaaakppcaaaadqjaaaaafqdaaaaabnqoeaaclielhaagqddncaaajooeaaaahqkaaaaamkqbaaaalkpeaaaabopbaaaaafoaaaaabpfaaaaaljaadaaeobaipaakomnqgaafmjlpaaaaaaljaaaaaeobaaaafmjbaaaaqjpjaaacobkmaaaajoqlaaaadpqjaaaamkdnbaaalifqdaaaekidaaaakpnbaaaeqhnhaaaclamgaaaaaeoaaaaabpgaaaaajmaaaaaeqhhndaaakqmdaaaaaeooeaaabpqqcaacnqqqaaaiqqqqaaachiqqbaaaaeqqaaaaaeqqcaaaaeqpeaaafpfaaaaamlniaaaaljkqaaaadpqqbaaaaaaogaaaaaaniaaagdaogaaacnqpdaaagnkeaaaeqpnnaaaeqoqqbaackqqqfaaaaadqfaaaaaaqiaaaaciqiaaahqojbaaaagqgaaaaanqkaaaajqqgaaadqqqeaaafqqqgaaaaajqkaaaaaiqpaaaaaenlcaaalimfaaabplgocaaelaajeaaeiaaigaaghaaldaafiafnaaadnfpdaaaajoeaaaaafmqjaaahqkdaaaainaaaaaajoegaaaaeomnnbaaaaaapeaaaaaephaaaemniaaaaagniaaaahqieaaadpcaaaaagmeaaaaaeqnndaaacpcfoaaaajkcpaaaaaipmaaaanojbaaafqmmmbaagqccqfaadqfdqjaaajqqqkaaaaghpjaaaaagqfaaakqqmaaaackmcaaaalqnkaaaajhcpaaaadcdpaaaaaakkaaaachqhaaaajqqqqdaadnjieaaabpnbaaaahqoiaaaimjcncaahjbaggaafjaadjaaapcaimaaajpnqgaaaanoiaaaaakmpqnaagpgeojaakgadocabobamgaaadafnaaaaabndaaaaagnaaaaaaogaaaaabikidaaabqqqiaaaaoqqdaaabqqpaaaagqqkaaaakqpeaaaaiqoaaaaabiibaaaaabmhaaaaajqqbaabhpqoaaaeqqqqaaaaadqqaaaaacqqdaaaagqqaaaaadpnaaaaalqfaaaaakqfaaaaeqqfaaalqqqdaaafioqcaaaaaoqcaaaaalqcaaaaaiqiaaaaafjaaaaacoocaaaagolmaaadpdlkaaailankcaakqqqpdaaaekpaaaaaaijaaaaaampbaaaaeqnbaaabopcaaaaeqpkhaaahqqmqgaadqnaqmaaalqnqmaaabjnmeaaaandaaaaagpaaaaaamhaaaaaaqkhbaaagqmnqgaaaqeagmaaamkcljaaabnqpdaaabhmdaaaeqmmkaaaojaliaaahfapeaaaaacohaaaaaacnjaaafkeaofaabjpqqiabpqqqfaahqqmjbaanqdaaaaafqlaaaaaakqgaaaaabplaaaabeomaaaadpqgaaaaaakmaaaaaepbaaaaankbcaaafpcpjbaalngqqjaanqqqkcaachnlaaaaaanlaaaadpqobaaacmnqeaaaaagqdaaaabpkaaaaagqeaaaacpkaaaaaeqlildaadqqqmdaaahoqnbaaapndniaagpcaiiaagqaaglaajnaanjaafpafqfaaeqjqmaaaaiqmdaaaakqphaaagqgkqcaaigfpmaaaaanqcaaaaafqeaaaaaakqaaaaablqbaaalqqibaaabkjaaaaajpeaaaabqfaaaaaeqbeoeaaeqmoqfaaabhqjaaaaacqeaaaaaknaaaaapqqmcaacqpmmdaaeqiaaaaaiqmeaaaaamqqaaaaaadqiaaacgjqiaaabpqpdaaaadnqqfaaepnkqgaabibeqeaaabglqkaaanqqndaaakhqeaaaaalnaaaaaeqiaaaaahopeaaahpejmaaagpbeoaaaajnohaaaacqqeaaaaohdpeaaaqdaniaaahqqkbaaannicaaafqqqmaaabpmaaaaaamnhbaaaaiqqmaaaaaejqdaaabfopbaaakqqgaaaaiopgaaaeqmolaaaeibohaaaaaoqfaaaaalqqcaaaaabphaaaeliohaaalqqkaaaboqqobaaakngeaaadpldaaaafqqqgaaaaabkpaaaaaallaaaahmqfaaacppfaaaaaaepcaaaaannaaaaadqgakbaammbhpbafqdaokacqniiqdaiqqqqnaaaaahqgaaaahnkbaaabpdjkaaadqenlaaaagmmqaaaaaaamfaaaaaaflaablcahlaaahnqpeaaaakqlbaaaapqpcaaabnqoaaaabpqmaaaaaoqiaaaaanqfaaaaboqbaaaaaipbaaaahndaaaaapqlaaaaaofpdaaaagcofaaaaaamiaaaaagqeeaaahqqqqdaagpgjjbaafqqdaaaajqhaaaaampcaaaabpqpeaaaajnqjaaaaaaomaaaafmqiaaaadppbaaabonmifaaeqlmphaaiqqnbaaadjhphaaaaaaijaaaacagmaaaaqimlaaaamomeaaaadjohaaadplipcaaeqfcqhaaaepnqhaaaagqqbaaacpiqhaaaeqephaaaakpkaaaanplmlaaeqpqnjbadqjaaaaaamqjaaaaaamobaaabbhqcaaaimlqdaaabnqmaaaaaadqdaaaaamqcaaaaiqqeaaahqpqmlaaiqqqndaaaahobaaaaagqaaaaaaeoaaaaeplbaaaaiqqeaaaacgniaaaaaaifaaaaaaleaaaaafqaaaaacnqnmgaafqpqmdaaajqgaaaadqbqkiaaapgqiaaaadqlaaaaabomaaaaagjlcaaaambnaaaaamodaaaabkppfaaalqjmkaaapgaohaaaaagqfaaaabplaaaaafqeaaaabplimobabpqqmfaaacmiaaaaamnfaaaabqbaaaaacoaaaaaacqfkkeaaaqoignaaanjceoaaadkqqhaaaafnbaaaabpmaaaaaeqfaaaaalodaaaaalqqeaaaallfnaaaagnhpaaaaafojaaaaalnaaaaabqmaaaaaeqgaaaaahqqhaaaaiqqolaaajqdfqeaagpfoqcaablqpeaaaaloaaaaakqeaaaabplaaaaadqmicaaahqqmodaaeqiakjaabmpjokaaacknlbaaagoiaaaagqkoeaaalfaleaaaegcqcaaaaanhaaaaahoaaaaaamkiieaaahooonaaapmlgcaaeqpmmkaahobaaaaakmdbaaaaiqqocaaabiiqiaaaablpcaaaanqgaaaaamqpbaaafqkpiaaabhdogaaaaamqhaaaaadnqgaaaeaaplaacqklqhaaakqqkbaaabnodaaaaiqncaaacqqdaaaadqmbaaaafqofaaaadqqqqgaaboqqqmaaadmpohaaaahpbaaaaapqbaaaajqqcaaacqqqaaaakqqqqiaaippoifaaaalmaaaaaagpbaaafqnbaaaajooeaaaajhmeaaaaaaneaaaaacqbaaaaahnaaaaabpqqqlaafqokigaaahinqpbaahhelmaaaaainbaaeiippgaaclppeaaaaaqfaaaaajpbaaaaanfaaaaaagqpfaaabqoipbaajnbamgaafjaajkaagjaajlaahqballaadqlnqiaaaiqqmbaaajqdaaaaalqobaaaaalqeaaaaaiqkbaabmqqqjaablqleaaaagqeaaaaallaaaaafqmbaaaafopiaaaaaaokaaaaacqhaaaaahqdaaaacokaaaaalqjiidaaiqqqqeaadqjcaaaadqnmaaaaamlokgaaacpqkcaaagopbaaadpejhaaagnbkjaaaclmoeaaaaklhaaaaeqqqkaaaeqgfpcaaimaafiaaikaafiaagnbfofaaaonplbaaahmiaaaaaajpjaaaaipfmcaaappdndaaalqqnaaaeqkpaaaadmaihaaaamiklaaaaajneaaaabpnaaaaabqqfaaaahqqaaaaanqnaaaahqqnaaaablqnaaaaacqqaaaaaboqdaaaaajpmaaaaehhoaaaaaaandaaejiknbaaeqpqqgaaaaaodaaaaajmaaaaaalhaaaablmogaaabgeiqhaaaaadqfaaaacojaaaaaeqhaaaaabonaaaaabmoaaafmpjbaaaapmdaaaaapjobaaaamkpbaaaafqekhaaaalolaaaabmnlaaaamgajeaaapefngaaagpqkaaadqlpkaaaekkqeaaaaeqpdaaaabjqpcaaaaadqgaaadjmqfaaajqqiaaadmqjaaaanpipcaaalgameaaabaapdaaaaaeqbaaaaamlaaaaalqkegbacpqqqqdaajpnaaaafohncaaamkbnaaaaehglaaaaaakgaaaaabpaaaaaajlagfaaalqqqqdaagmlaaaaamqpaaaaanqocaaabpqlcaaaajqkaaaaajqofaaaakqqoaaaaelmiaaablqpmdaabnqqmaaacqqqiaaaaqqqcaaaiqqoaaaahqqjaaaabnqnbaaaaiqmaaaaaamkaaaaaeqdjdaaaohgqcaadpckkaaakjbqmkaaoloqlbaajqpjaaaaaaoiaaaaadniaaaaeqqoaaaalljkaaaaiopjaaaaahqpfaaaaeqdnjaaafpenlaaabppicaaaacqpdaaaaiqqeaaajqqoaaahqqqmaaaaaiqmaaaaahqmaaaaaeqqhaaaaanqhaaablpbaaaanqicbaaaqpkqfaaaiqqhaaaajqqeaaaaqoqpaaaapppqaaaacjngaaaaajlaaaaabqlaaaaagqbaaaaallghbaaanopqiaaamnffnaaagoipmaaaakqmcaaacmqkaaadpkhqeaajialkaaadplobaaaakqjaaaaaohneaaaajhgkaaaabmqfaaaagppeaaagqqqoaaahqoqnaaaadhqgaaaaacqjaaaaaaopaaaahkqoaaaahppeaaabnqqiaaalnenhaaahbhqbaaaafqpjaaaadgipiaaagbahnaaeqfcnkaabmqqlbaaabnhaaaabpjpbaaajlaqaaaackdoaaaaaaclaaaaaaflaaaaaajkeecaabpqpnpabnqqqmbagqomlfaacppfaaaaaiopbaaaaadqgaaaaadqfaaaahkqeaaaapqkaaaaadnqhaaabmqiaaaacqiaaaaaiqeaaaaajqkleaaagqonqdaabllcokaaacpqpgaaaadnhaaaabolaaaaammbcdaahqebpkaakoahqiaapqqqqbaaellplaaaaacpeaaaagqqlaaabqiiqgaaaiqoqlaaabedkiaaaaaajhaaaaabobaaaehljaaaajqkbaaaabnbaaaaahpbaaaabogaaaaaaqdabaaabqgppfaabqoedmaaahhajmaaaalqjcaaaiqpiaaabqqqcaaacqqkaaaacqqmaaaagqqnaaaabqqlaaaaaqqkaaaaahppaaaabinpfaaaiohqoaaakmbkqcaacmopqeaaaaeepiaaaaaajjaaajhbkmaaagnqpgaaafmnmaaahnfipaaaeoenqdaaagmijeaaaaaaiiaaaaaagiaaabdcngaaagqqibaaaekmhaaaaiqqpaaaajqqmaaaahqqjaaaacoqlbaaaaqqqaaaacqqmaaaabjkaaaaacnogaaaaknfqaaaajjeoaaaaeppfaaaafqobaaaaogijaaaanhblfaaadlpqmaaaaimaaaaafqdacaabqfbkpbajqejqhaahqqqhaaaaciqcaaaaaknaaaaaamkaaaaajqqhaaacqlepcaaeqccqgaaanlnqkaaabknqgaaaaadqhaaaacnobaaalppgaaaaaioocaaaagkplaaaaaaokaacilmqiaaiqqqqhaaaaalpbaaaajqhaaaaamnbaaaagmncaaadqgbpaaafqnmqcaacnqmpeaaaaaaiiaaabaaiiaadqcakhaaaflqnbaaaaafpkaaaailphaaagnkqhaadqompeaablibocaaaaadnaaaaaagkaaaaaajeaaaaamobaaaajqkfaaaainfoaaaacoqqeaaaaaekkaaaaaaeqaaacgejqaaablqphaaaaaknhaaaafqqlaaaeoqqhaadoqqqeaahqqqqeaaacnqqdaaaalqqaaaaacnqbaaabinbaaaagqqjaaabpqqkaaagpogaaaadhggaaaabkclaaaaaelncaaaaafmfaaaaaeocaaaabphaaaaaioaciaabpfaklaagobgqfaamqqqocaadmnqdaaaaagkaaaaahqjicaafqoqqeaaioagqeaabqqpqgaaaaeeniaaaaaaniaaamjlqhaaahpohaaaakqqeaaaajinkaaaaaepgaaaaanqhaaaaafnqbaaaaaaqeaaahdfqcaaalqqkaaaaanjaaaaaipfaaaaaoiaaaaacqdacaaaaqnqqgaabqlehmaaalmfnjaaabmplcaadpqiaaaaonkqcaaafdcqcaaaaadqcaaaaajmaaaaabqiacaaaiqoqpaacqqpmjaaadnlhaaaalqqqcaaeqjbocaaeqaaqcaaaqbamiaaapjangaaajojobaaacmneaaaajqqkaaaajjjpaaaaaagoaaaaacphaaaaboqeaaaafqqiaaaaagqeaaaalqmaaaaagnmcaaaahhkmaaaaabmjaaaaahqhaaaaaafobaabhaahlaabqeajlaaafnmqdaaakmnqcaaepgeeaaafkaaaaaafqqqjaaaclddmaaaaaacnaaaaebjkaaaaqqnbaaaapqngaaaammonaaaaaaljaaaablpcaaaaiqqmbaabiejqdaafohkpbaacmqogaaabiqpaaaaenfqaaaaaaaqaaaaabhogcaaamqoniaaaiqeaaaaafpaaaaaaoiaaaaaaalqiaaaagqndaaaaiqiaaaaanqcaaaaapqfaaaacqqqfaaabkqqoaaaaamqpaaaabnobaaablqkmaaagqpandaahofaijaagnaailaaepabojaaaoimqdaaadppeaaablqqmaaaiqnqqdaabfhqoaaaaalqeaaaaacpjaaaaaalnaaaadhpoaaaaoqqgaaadnqnaaaajniqfbaaaioqqfaaaiqpcaaaacqhaaaaahqeaaaaapjaaaaacpdaaaaaaamobaaaafqmaaaaakpbaaaaaopjcaaabqpqpcaaaphbmkaaakoepmaaaalqpfaabjqqpdaaiqmiidaagqjdaaaaiqqqeaaadgenlaaaaaainaaaafipkaaaalqlbaaaaalqcaaaahqicaaaaphaaaaaaqedbaaabqqqqeaaaomegmaaakqfkpaaaclqmiaaadlqpbaabqokqcaafmaimaaaabbnjaaaalqqncaaalopmfaaaapjaaaaaapfaaaacjqnncaalleckeaagmcemaaaagoncaaaabomaaaaaihnaaaaamfmaaaaanodaaaaabppcaaaadmqgaaaaaeqeaaaadiqeaaakqqqqiaailoofbaaaapgaaaaabpcaaaaafmncaaadqoqnbaaeqjqmbaabjqpbaaabnqqfaaadqfmqaaadphomaaaagqndaaaaclqeaaaamjlpbaaacaeqaaaaacipbaaeqqqphaadgeqdaaaaaglaaaaaamhaaaaaacpcaaaaammaaaaafqcaaaaalkadiaafqbcpfaajnhoqcaafpoqkaaaaacqfaaaaaalmaaaaadpoaaaaalqlaaaajqqkaaaeqmqmaaadkdqlaaaaaaqoaaaaaallaaaaabpdaaaaainajhaacpeapfacnolkpaalpnqqkaaaaadqfaaaaajoaaaaacqgaaaahnobaaahpjnhaaafpdiiaaaabamfaaaaaboaaaaaakgaaaaacpfeeaaagqqnqgaajqqqeaaaiqfeaaabpjaaaaajpihdaaadmmoqfaaaaablmaaabcblkaaajqqqeaabnoqphaaepddebaaenfifaaagqmiocaaaeaameaaaaabocaacmdljaaablqnbaaaafqbaaaaammaaaaacpiagfaajqgmqjaahqqqpbaaadkqgaaaabokaaaaafqcaaaaaakndaaaaiqomaaadqnaobaafqgaofaagqaapeaacnbfqeaaakqqobaaaclngaaabnpmmfaaeqiigaaahnaaaaaaipnphaaabgfimaaaaaamlaaaacnobaaadokbaaaaaaiqaaaaadqiaaaabnmaenbagqjhpkaajqqqpcaaaebokaaaaadqfaaaaalnaaaaahnieaaabpljpcaaeqgaihaaekaahiaaekaaiiaafmaamfaadpfjocaaaiomdaaaakqqoaaaeqokiaaanqibaaaamqqncaaadijqfaaaaadqgaaaafmpcaaaampfaaaaaagnqqjaagqolqkaacdaepeaacjmqnaacpqqqdaaejdkkaaaaabqcaaaaahjaaaabmmmpgaaboffebaaamaaaaaaiqqpiaaabeefmhaaaaaaleaachckmaaacqpibaaackqmaaaamomqfaaacaeqhbaaaepqqkaabqqmfcaaapmbaaaaboeaaaaaaqdaaaaaadlqkaaaakqkogaaaphaliaadqcaiiaaemaajiaagpbamiaadpkipeaaafmojaaaalqqmaaadqhoqbaaapopqgaaackjpjaaaaaajkaaaaaamiaaaglgpfaaajqqmaaaaclnfaaabojioaaagnbcqcaahhaamfaahjaadjaacmaaelaaamgeohaaadnqjaaaalqpfaaaiqoqiaaalkaqiaaadbgqcaaaabpkaaaaalpbaaaaaqommiaabpqqoia", "trainY": "7730809198736555013873333800854733060398670670248965910973142437079511984882025311215450524144334332124395867189198029259884314250489256401845272151977211049503980763348496742009077746882754186139494874963567638097017477488645932615521265321697691867033302961024285306651155370655484117656302952560353683213622235855152872778659992985012261990613300516298087602094313184758604222015247954600830173920370151031876491697301716444598239443915249175104423140126068983423579999160839229503819140634519999979360923170823195589657476815102902255550024610893479441514010050363376137544120858298663943354618235943304034400678923574470138924633037847934611761110371501085580058799297784013414891877932274393143887464542679754815143047372627877291309821465648702865751626137168445685853918348585723506108692947703671972019178633286420493120645395730728219814703459337074848219910569207111466354203457853549125585428266662536427072808173832211481868332564961991849799918493620335376037656787874142554054057570902", "valPix": "aalqkbaaabpoplaaahobeqdaahnaaklaajmaaimaafoaahnaabqkfpiaaahqqpaaaaqiaaaaacqnaaaaacqqgaaaaaiqkaaaaaaomaaaaaakqcaaaafmqlidaamqqqqjaabjpmfaaaiqqqnaaadbbokaaadknqpaacqqqpdaadicngaaaaafnaaaaaalfaaaaagpjaaaajqoqbaaaomdqeaaajldqdaaaacjqaaaaaanlaaaaaeqmjkdaaiqqqqoaacfflpfaamqonqdabojaglaaaqfbneaaabahlaaaaacmcaaaaakkaaaaaapfaaaaaeoqeaaadqqqgaaaiqmqhaaadfmpaaaaaapmaaaaagqcaaaaaiqmfbaaaeqqpeaaagmmpqgacpqoqpdadqggqgaahpeolaaabcipdaaaabqjaaaaagqeaaaaaiqdaaaaafqiaaaaakfmgaaaeoacnaaaekaajiaafiaaiiaaclaajgaaapgipbaaaenmdaaagqqqpkaajqnigfaamqbaaaaakqhaaaaadppdaaaaadqnaaaabfqjaaaajqlaaaaaacooaaaaabpqcaaaaaoqdaaaaakqfaaaaamobaaaaannaaaaabqlaaaaacpmaaaaankiihaaeqqqqpcaakqfaaaaaanmaaaaaagpaaaaaaipaaaabgkmaaaabnqfaaaaadopjaaaakqqnaaacnqqeaaaamqqeaaacnqqeaaaamqqeaaaagqqqgaaackqqcaaabmqocaaanldqfaaeoaapgaagminqfaaajmekiaaadaalfaaaqofpeaaadmqlbaaacokaaaaamkaaaaacpcaaaaahmbegaaahqqppiaaaqnaemaaakmeipaaaclqpfaaadmqjaaaamjnqjaadqfaimaaajqkncaaaaeqmaaaaaljqaaaabpcmaaaacqqgaaaagmkoiaaaponqdaabmajlaaaaaeqicaaajqqqjaaacpgaaaaadpbaaaaailaaaaaaaiqqhaaapqkibaadqmfaaaaiqqqdaaailcnjaaaaaalnaaaaaamlaaaaalocaaaadlhbaaaakpooaaacqkbmeaacqdaeiaafmaagiaabmaaljaaapjopbaaaeppeaaaahoqfaaaaqmpmaaaadaojaaaafmqpkaaiqqngaaadjqgaaaaakmbaaaaamfaaaaaacmjaaaaalpmfaaaapfaoaaacpbajhaaekaahiaaamaaikaacpfkqbaaafomeaaaagmpjbaafoefqdaajidnqeaadpphkiaaaabamiaaaaaalcaaahefnaaaafopeaaadppcaaaahqqgaaaabjqgaaaaagqbaaaaakmaaaaadpiaaaaaiqnppfaaeqqqndaaacqpfaaaakqopaaaapkaqhaaeqbamfaaepaamfaafqgaqaaaaonipaaaadoqgaaaakmqqiaaeqqlfeaakmdaaaaamlaaaaaagqoiaaaaafkqdaaaaeiqdaaaanqlaaaaaanbaaaaakmbaaaaaodaaaaaeoaefaaahqehohaadoaaemaaakkekmaaabjqocaacnqqkaacpmhkqaaadbamnaaaaadqeaaaaanjaaaaagpdaaaaaqkgiibacpqqmmbaaaliaaaaacqfaaaaamkekaaagpcpiaaakmeqhgaakqpqogaadiqjaaaaaaolaaaaaaemqlaaapmafjaaeqfgpdaadpqobaaaadkqcaaaaaaocaaaaaamaaaaaaemaaaaaaaoqhaaaafqqiaaabmqqiaafoqqqfaabehqqiaaaacqqhaaaacqqdaaaaaqqaaaacnigaaaahooqaaaahjdqeaaafopqeaaaadcnfaaadaamgaabmgalhaaadmqqbaaaboneaaadpmlpaaailbhnaaabnoqbaaaaaonocaaacmajiaaadnemgaaaajonbaaanqlaaaacqlqeaaaaojpjaaaaacqiaaaaaeqeaaaaajqbaaaajqpilfaajmnqqlaadlomdaacnkekmaaclcajjaaaadkkbaaahqqcaaaadaodaaaaabncaaadhofaaaadpqhaaaamnlqaaaamfeqaaaaaadqeaaaaagqdaaaaalqaaaabmqoifaacnqqqqcaaalqmbaaafqkqeaacpkaibaafqjbaaaaiqqjaaaacqkqgaaaalqqhaaaabinaaaaaajoeaaaagqmeaaabqlaaaaacqhdaaaaeqoqkaaadqpkqgaaamqhnjaaablqqjaaaabjohaaafojikaacoqlndaadqqqqfaaaghblhaaaaabndaaaaagiaaaaaakaaaaaajnagiaadpdapjabnmehpdahqqqqkaagmkoocaaaaankaaaaagqcaaaaamlaaaaapnnnaaaaqqldaaaamnaaaaaafqdaaaaaalkaaaaaakoaaaaajqkaaaaalpbaaaaadijjaaagqmifaaalnaaaaaajqkfaaaaadinkbaaaaaakhaaafceniaaahqoiaaaaagmaaaaafqhaaaaamjaaaaabqfaaaaabqkmjcaaanicfnaaaglbcqdaaailolcaaclkbaaaaknonaaaanaaofaadjaajgaafjaafiaagmaaieaaaolfobaaadnofaaaackphaaaaophpcaaeqdaleaaeoaahiaahmaaghaaeqbameaabomkqbaaabonfaaaeqpbaaaaioqeaaaafiqeaaaaaamiaaaaabphaaaaafqdgjaadppinpaaepqqqhaabkjlfaaboibclaaaodalfaaacmmlaaaaacpoeaaaalfbmcaaanaaocaaajnqjaaaahpnbaaaingpeaaacbnnaaaaacplbaaaaabmmbaaaaabkiaaaiefojaaahnnjaaaagqqdaaaaiqqmaaaaaeplaaaagqqqnaaalqqfbaaaaohaaaaaeqbaaaaallaaaaaadohaaaaaoqojaaaeqqlpdaafpgaeiaaiiaaeiaaflaaggaaankfpfaaacmoiaaaalhmpbaabqojgaaaimaaaaaafoppfaaabgekjaaaaaaelaaaakeniaaaamqkbaaaadpbaaaaamiaaaaadnaaaaaaemaaaaaafklqobaacqkehkaaapicmiaaadmqiaaaapopjaaaamkhgeaabocaaaaafqmkeaaaelilpfaaaaaanhaaeqklobaabkqpeaaaacjomaaaamqkpbaaeodcggaafhaadiaaehaabiaadmbafiaaakmhodaaabmqiaaaaiqdabaaaqofomaaaiqqjaaaadqobaaaamqqcaaaaqlqeaaadqqqgaaaakqkbaaaadnmcaaaaonplaaaahaipaaaaaangaaaaadqeaaaaanlaaaaadqmibaaadqliaaaaaamcaaaaagobaaaaeqhiaaaanjaqgaagqklqaaaafknqaaaaaagqaaaaaamiaaaaconaaaaakppiaaacqhepaaaeqeanhaaeqbakiaaeqfbmlaabponqdaaadmnfaaaafoqqdaaahqqqfaaaaaiqaaaajoqqnaacqqphbaaabokaaaaadqfaaaaahnaaaaaaenpgaaaaplcocaadobameaafmaajfaaffaamcaaejacncaaancohaaaafqhaaaaagohgaaabognqbaafmajqdaabponliaaaaaaiiaaaaaahiaabocbmbaaaenpfaaaalqkaaaagpqqgaaaaaclmaaaaaajiaaaaaepcaaabjpjdaaaaqqqqhaaakniebaaaacphaaaaalpcfaaafqggqaacqkennaanqqqqkaageelqeaaaaaooaaaaadqhaaaagqeaaaaaeqjaaaaahqmaaaaanqpaaaaanpqcaaaabcpiaaaagjopnhaafpqqpdaaahgaaaaabpqhaaaainpgaaadqdmhbaaeojpqiaaemmqkcaaaafqaaaaaaeoaaaaajqqhaaanpjmpaaafeannaaaaalqfaaaaalqkdaaaaaemnaaahbbmoaaajqqofaaaaahpbaaaaalqaaaaaaqoaaaaakqpaaaamqqlaaafqgpmaaaabamqaaaaaaepeaaabkqiaaaalnkqaaaambeqbaaabanhaaaaajmaaaacnpbaaaaepoheaaaablopfaaakqofaaacqqiaaaaajqqfaaaahqqdaaaaoonlaaafqbgpaaahojnpbaablqpgaaaaablmaaaaajnbaaaaipdaaaacqgbfcaamninqjaaqqnlqgaadealoaaaaabqmaaaafqmcaaaanoplaaagpbcqeaagoaajiaaikaaniaaenaboiaaaooppdaaafmniaaaaacqqcaaaaeqqcaabemqmaaahqqqmaaaadkqoaaaaaiqmaaaaagqqcaaaacmpeaaaacpiaaaabpndaaaajnbaaaabpgaflaahoabpiaaipjpqdaablqqkaaaaacpfaaaadojdaaaalniocaacqdajeaafmaaeiaaiiaahiaaflacpdaaaofnhaaaafofaaaaacmhaaaaapopgaaagkecobaaiiaaifaahiaaeiaacoaafgaaajmeodaaabnpjaaaadimpqcaamoknpaaabbcogaaacinqiaaajqqkfaaabimbaaaaaoiaaaaacqfaaaaakqqkbaaeqllqdaabjbkpbaaaafqkaaaaaahpkaaaaaahqaacmheopbaalqqpeaaafojaaaabqnqaaaacnkoaaaaaeqqhaaaacefqeaaaaaaohaaaliiqeaaainpkaaaaaipcaaaagqfaaaaamiaaaaaangaaaaaammqoaaaaopgilaadmofknaaaajqnfaaaoqogaaaahkqqdaaaafqqbaaaacqiaaaaaamnbaaaaaeqhaaafjoqhaaanqqkbaaagnaaaaaaiqcaaaaagqdaaaaadpgaaaaaakkaaaaaadpaaaaahkomfbaagqqqqmaaemnfaaadpikpcaadoccpdaaakqqhaaaaahnpdaaaclbmfaaahjbocaaaeqqhaaaaagmgaaaabpobaaaakqiaaaabnqaaaaadqqleaaaaqqqqhaaajqqqmaaaaglmfaaahppeaaaiqqqeaaaipiqeaaaaakpaaaaabpjaaaaagqcaaaaaiqiljaaajqqmdaaacpndaaaakplpaaadqgakaaaeqiadiaaiodaeiaadpbadhaaaolgofaaaempgaaaaaipfaaaadqnbaaaamqcaaaafqhjeaaaoqnqodaaioqqocaaaajqdaaaaaloaaaaaahmaaaaaeqiaaaaamlaaaaaapkigbaaapqikiaaaohaamaaailafqcaaajoofaaaalmbaaaaiqjeaaaadeaaaaabacicaaafqqqocaacqjdnhaaalohqjaaabkokcaaaekngaaabqomqdaaeqgdqeaaamqqqfaaaaeeqiaaaaaapfaaafhhqeaaacopjaaabpeaaaaacqqqocaagqliidaafqlfaaaaaloobaaaaafqhaaaagqqeaaaaooeaaaaajpqcaaaanjqeaaaacgqqmaaaoqoihaaadojaaaaadqdaaaaakqaaaaaamlaaaaaaeglogaaeqqmqhaagqcbqdaafqafoaaaacalkaaaaacpeaaaaaiqaaaaaahmaaaabnqpgaaakpjlpaaahjammaaaaaapgaaaaaipbaaaacpkaaaaakqkjqcaanqpleaaaknjbaaacqhkiaaaammhlaaadqqqhaaaafimkbaaaaaalhaaaaaadpaaalqqqiaaafponcaaampjhbaafqiaaaaajqqhaaaagmohaaaaaalgaaaaacqdaaaaahoaaaaaaafmmaaaafqgbaaaapfaaaaafncheaaahpqnpdaadqjabmaaakmcgnaaaaipqfaaaclnfaaaaqknqhaaaokaklaaaeoqnbaaaalnmbaaaikcodaaakkdpbaaacpqgaaacoqqhaaagpfgnaaaepajqgaacnqqpjaaabecpiaaaaabqgaaaabmpcaaboqqgaaaacoogaaaakplpcaadqdamgaadjaajkaaklaaimaahqbalnaaapompkaaadoqnfaaalokbaaaaqponaaaboidqcaaahqnqcaaaamqjaaaaboqmaaaakqpqaaaahoplaaaabioocaabnqqqfaahqkkqeaadqopmaaaadmqkaaaaajqqdaaaapqqeaaaalqmcaaaaihaaaaaeqlaaaaajqbaaaaalolncaaanqookaaakpbfnaaagqiomaaaafoqeaaacnqnaaaaopoqaaaafakpaaaaaannaaaahoqqhaaaoqokdaaadpfaaaaaepaaaaaadjojaaafqofaaaamldaaaaanqmbaaaaelniaaaaaahlaaaaabmmaaaaacphaaaaamqhaaaacqfmdaaaaogdqcaaacoqmaaaaaakkaaaaaakiaaaaicnhaaaalqqdaaaabhglbaaanlpqhaaanglqeaaadpqhaaaaepohaaabodbnaaacmcdmaaaabkibaaaaaaonbaaaafqqcaaaaoqmaaabkqqmaaadmoqjaaaaafqpaaaaaeqoaaaaabnqbaaagmmgaaaalqqnaaaamqqiaaaaiqqmaaacnqqmaaabqqqkaaaaqqqiaaaaclkeaaaafooicaadpdaniaafmacpiaacpjooiaaabdamfaaaaaameaagpcaobaabhomjaaaaiqqmaaaaqnkqdaaambcqeaaaaagpaaaaabpkaaaaajpcaaablqmiibaalqqqmbaaelpiaaaanqlnhaadqmaeiaagqfaeiaahjaajhaaekacpcaabqmokaaaaeoobaaaaadphaaaaanodaaaagpcggaacpeapiaaimaeqbaalomqkaaacihpeaaaaadqcaaaaiqiaaaaakqqdaaaaceoeaaaaaioaaaaafqiaaaacpohgdaafqpqpdaaaknicaaaakqjaaaaeqqqaaaacmjpaaaaaallaaaaabqhaaaaajqcaaaaapqifaaaalqqqcaaagmqkaaaepimoaaaaaaniaaaaagobaaaaafpiaaaaaacpfaaabefpiaaafqojbaaahpnaaaajqpqfaaamqfpgaaaahcnjaaaaabqhaaaaagqeaaaabpqmphaafqommlaclqmbaaajqjqeaaaoheqbaaagfjoaaaaadqfaaaaanoaaaaadqlimjaacpqqnqbacgkmbaaaonkfbaaakgaaaaaaknmmfaaacifhoiaaaaaafmaaaccbkkaaafqqobaaafpodaaaamhcmaaaaqdambaaamlkpaaaackpnbaaaaaaoeaaaagmpcaaahneaaaaaakgaaaaaeqcdaaaanihoaaahpanofaaopoqqjaanqpqgaaaabjoaaaaaaokaaaaaaelpqmaacqmjlmaabcaaofaaahmopaaadqqpcaaaabliaaaaacpbaaaaafkaaaaaaalpbaaaagqqcaadnqqqaaajqmqoaaabdaqnaaaaaaonaaaaaamqfaaaaaiqhaaaangaaaaafqiaaaaaliaaaaaaneaaaaaaopqofaaanhaanbaakgafoaaacnmpeaaaemfaaaaamophaaacobcqaaaeiaakeaahiaagiaaelaafiaaaoldnfaaaclqlaaaaaipkaaaaingbaaabqcaaaaaelaaaaaaeqmmjcaabpbajkaaakjendaaaalpfaaaaahniaaaacqipaaaaemilaaaacqqdaaaafqqcaaacqhjlaaaajmbogaaaagppmaaaaalfaaaaaiqcaaaaepqdaaaamgqdaaafpapfdaagqqqleaaaaaoaaaaaaamcaaaadonbaaaajqqjaaaaiqlpbaaacoqpcaaagqqgaaaaplkmaaabqllpaaaafnphaaaaommnaaabqiigaaaepieaaaacmmpnbaaaaabniaaaaaalhaafoehpcaabkqpfaaacpqmaaaailiqaaaadbhnaaaaaakiaaaaaapfaaaaahpaaaaaaolgfcaabqqqqjaaabneaaaaamnbaaaabqcaaaaafqiecaaafqoqpdaadnbajjaaalmellaaacnqnbaaenjidaaafqommgaaiqbaaaaadqlbaaaaaiqjaaaaaakqaaaabbmoaaaaeoodaaaaacjnmcaabonhkgaaanibhhaaadnooaaaaaappbaaaajfifaaaanencaaaanpgaaaadmibaaaaoqqpbaadpcbmeaagjaahiaahiaafiaaemaajgaaapljqcaaadlphaaaajqogaaagqfkqaaacphkqdaaaeimqeaaaaaaqhaaaaabqiaaadaiqbaaakqneaaabiqqqkaaiqoifbaajqcaaaaacqpcaaaaadpeaaaabdmeaaaafopeaaaabnmaaaaaacqfaaaaaeqkaaaaafqhaaaaaiqjaaaaapqocaaaahiokaaaampoqojaacknqkdaacmmcaaaakqqjaaadqqipdaagqganiaaiqeapiaafqimqgaaapqqpcaaadnmdaaaaagodaaaacqlaaaaalpcaaaabpncaaaadqqqhaaaeqoinhaaamqfmkaaaaionfaaalofaaaagmeneaaakkaeoaaahnfnqcaabkmmoiaaaaaahmaaabaabpaaaliefqbaaaaindaaaamllfaaaliiqaaacqqqpaaacqlhkaaaaaaihaaaaaakiaaaaaajhaaablqqkaaaiqlhqbaahlafqcaaacahoaaaaaalmaaaaadqgaaaafpqlgaaaoqnnqfaalmaaaaahqqfaaaafnqiaaaaabqiaaaaahqfaaaaajpbaaaaaqpjhcaaamonmfaaaabpcaaaaagoaaaaaaljagaaagpblpaafqokqiabpqqqqdaadhfnlaaaaaapdaaaafokhaaaaqqqqdaadqkcqhaahqdamiaaiqbamiaahqfcqeaacqponaaaahpncaaadnqjaaaakpnpcaaapeeqbaaaaafqcaaaabonaaaaakqfaaaaeqnikjbacqqomjbaacpiaaaaahopiaaahpddpaaagqbajiaaemaaiiaaamdamhaaajnnpbaaabjmfaaaaadqiaaaaalqjaaadmqqiaaanqjqiaaabcaqiaaaaacqeaaaaacqgaaaaabqjaaaafnbaaaaamnaaaaaaqiaaaaafqcaaaaaeqipjbaaeqqmplaabpoeolaaafookbaaaflebaaaapqqlaaacqjcmeaagnaaggaadnaafjaadqaagiaaanmiqhaaaenmkaaaablopdaabnqmqiaaiqegqfaafplnoaaaacmqnaaaaanqqgaaaaqqqhaaaalnmbaaaaoiaaaaadqdaaaaamjjhaaagpbolgaanoiqqhaaiqqqdaaaabloaaaaaaooaaaaamqqiaaadqnifaaacqdaaaaaaqnjaaaaakqqhaaaaabknaaaaclqkaaaalqmaaaaaagqeaaaabnpbaaablqfaaaaiqkakgaamqijqmaacpqqqhaaaaeqlaaaaahqdaaaamjmbaaaaoqqiaaadqjdpcaaeqbaqfaafmaaqfaadobeqeaaapmooaaaahmmcaaaaaaphaaaaakqgaaaaipoeaaagpcpcbaajqqqqlaafkmqibaaaabpaaaaaabpaaaaaiqkcaaaamnolaaaakniqcaaaeppqiaaaadilnaaaaaafqeaabcchqfaadoqqlbaabneaaaaafpcaaaaamhaaaaaaogaaaaaaqmpphaaaoogeobaajodeocaabhoqlaaaajkaaaaahqhaaaaannbaaaaaphaaaaaeqpmhaaacqmelkaaaiofjoaaaagmojaaagmlaaaacqoolaaaipbiqaaadpflqfaaalqpoiaaaecdgmaacqnkomaaaimnnfaaaaennaaaaakqqbaaadoqnaaaaiqqfaaadpqqeaaaeqqqgaaacipqjaaaaaeomaaaaadjqqcaaeqnlqbaadfagnaaaachojaaaeqqpdaaajilmaaaaaameaaaaacpbaaaajqqkaaacqjllaaaaphmqdaaahqpphaaaaaakkaaaaaalkaaalcgqgaaajqqlbaaacneaaaaaiolaaaaakgofcaaacomoaaaabpncaaaalnobaaaanikeaaaaclqhaaaaaniaaaaacpbaaaaalkaicaaeqflqiaahqqqqdaacnjqmaaaaahqgaaaaanpbaaaaamfaaaaacphaaaaahqiaaaaappieaaaapqqpdaabqnellaaalojplaaaboqpgaaaioqnbaakjegqdaaaabknaaaaahocaaaaahnbaaaaaainbaaaaadqeaaaoqnjaaaagqqgaaafnfhnaaabbaflaaaaafooiaaaafqicaaaaiiaaaaabodaaaaahmaaaaaaakqhaaaacpeocaaaaniqaaaaakqobaaaiqqhaaabpgimaaabnfmjaaaablpgaaaabkonbaaaimgeaaaaoeaaaaafqmnmaaacllioeaaaaaaqeaaaaagpcaaaamoeaaaaekleaaablqqoaaaeqqqmaaaeqqqhaaaeqqqiaaaeqqqhaaadpqqmaaaafmmmbaaannnmeaabqffjeaaenacbaaafolqncaafpgajiaaadaakiaadofhpbaabjopeaaaaiqncaaacqilobaadqbmqfaaamqqnjaaaaecjoaaaefainaabqlbnhaaaipqpbaaaaaohaaaaanqjaaaakqqhaaahqiqcaaabfgqgaaaaaeqgaaaaacqgaaaaaamlaaaaadnbaaaaaiqdaaaabpqeaaaaiqqbaaacqoqfbaalqqqqkaafilqebaaaacqcaaaabloaaaaajqmaaaabqhaaaaahqffeaaahqqqqfaaaqnenhaaajqoqeaaablojaaaagqpfaaaacnonaaaaacoobaaaadqkaaaaaaokaaaaaakoaaaaihmqaaaagqqmbaabnoqodaaeoihdaaaglaaaaaafqplfaaachhkqaaaaaadqaaaahfnlaaaapqkbaaaagoneaaaeqlkpaaajlamlaaahliqdaaaanqkaaaaannmjaaaamiapbaaafqqlaaaafqobaaaaooojaaabpgbmbaadqbakeaafqfalcaacqcdqaaaalnomaaaadppfaaaajkcaaaaiqqkaaaahheqcaaaaaiqfaaaaakqocaaaaacohaaalkelmaaaioqpgaaaeoldaaaabpqgaaaaaqqjaaaaboqdaaaagqqcaaaaiqpaaaaahqlaaaaagpoeaaaabmcaaaaagnaaaaaaliaaaaabpbaaaaacpconeaacpqkfoaaajnejoaaaaknmdaacpqpbaaadlfqeaaaaaapfaaaaaepbaaaacofaaaaapkaaaaafqddedaaeqqqqlaaadpqmaaaagqgogaaaadbpgaaaaboqdaaficnqdaafqaajnaabplimqbaadoqqjaaahoqnbaajpikqhaafbaoobaaaaeqmaaaaacqnaaaaaagqhaaajhgqjaaafpqldaaaafpnbaaacoqoaaabnqqmaaajqoqgaaadfgqeaaaaaiqcaaaaajqdaaaaaepnbaabinqnaaabnmpqaaaaafpiaaaafpfaaaaagqlbaaaacnqlaaaaacoqeaaanqphaaacpmbaaaaeqnnaaaaaodpmfaaafqqlaaacnnocaaafnagiaaaelabpaaacmqqhaaabnqhaaaafqmpdaaaajgpjaaaaaaokaaaaaaolaaaaaiqebaaajqqgqfaaimnqqlaaaapjaaaaaiqfaaaabqqfaaaalqqbbaagqqqpjaahpqqkbaaabhqbaaaaabpfaaaaahmaaaaadogaaaaaliaabaaeqdbkkaaiqmondaacmkqfaaaaagqaaaaaagnaaaagnfiibaaiqqqqgaagqjgeaaagqqpfaaaaefpmaaaaadqjaaabinpdaaaeqpdaaaackqqcaaakpjqeaaafdgqcaaaacpqfaaaabkoqdaaafbankaaaqnkplaaalqqndaaahppcaaaangmgaaaaaapcaaaaankaaaaaaipmaaadhacpbaacpggqbaaaepqhaaaahmneaaaaqggcaaaenhicaaahqkkobaaccaakgaaaaaaiiaaalbakiaaaipppcaaaaflaaaaaaknaaaaaaqqgaaaajmqfaaacqeqhaaajqoqqdaadilqibaaaafnaaaaabnkaaaahqqqhaaaiqnkpaaaiqccpdaafpcamhaabpgcqdaaalpnqaaaabpoiaaaanjaaaaaiqpaaaaajjncaaaaaaldaaaaabnaaaaaaenaaaaabnpimlaaamqqmcaaaacqdaaaaamnaaaaaipcbaaabpibnlaajqhmqeaafnqqlaaaaacqfaaaaaeqcaaaaafpncaaaamhlgaaaajmpbaaabiqeaaadpinaaaahmakhaaaamlkiaaaaagnkaaaakqqeaaajqloiaaaniaogaaaaabqeaaaaainaaaaabohaaaaamqjmgaaboqqqoaaalqqqqcafqqokeaafqfaaaaabpkaaaaaagqiaaaaaajoaaaaaafqdaaaakqnbaaaaahmnbaaailbkiaaamcblhaaakkoiaaabhqjaaaahqhodaaaahnfoaaaaagpocaaanqnbaaagqkpfaaadpaljaaaaeamiaaaaaapiaaaaaiqeaaaafqqnkbaanqqqqjaaaepbaaaaanibaaaagmaaaaaaikaaaaaanmlkaaaeqpilkaabhpedmaaaahpqiaaaabhooaaadphboaacqkfoiaaepqmqfaaafdbpaaaaaaemaaaaaahkaaaaaahmaaaaakjaaaaadpnfaaaannbnaaaaqhaqaaaaqldpaaaaohqmaaaajnpgaaaaankaaaaagqqhaaaiqnkqaaagjagpaaaaaanjaaaaagqbaaaabpidfaaaiqlqjaaafqqhaaaadpgaaaaajnbgjaadqdgpfaahpbojfaaknjqphaahqqleaaaadqfaaaaaeqdaaaaajqqiaaafqpoqaaaejdnmaaaaaipbaaaacqhaaaaalobedaaaqopqeaaajqpfaaaahppgaaaeqqlpaaahqkkqbaadlqqgaaabpqkaaaafqfoaaaabndobaaaafppcaaaadnqqnaaaloipjaaadfcocaaaaajlbaaacppqjaaacpoicaaaalkaaaaacpeaaaaaagoiaaaaiqmiaaadqodaaaagqqqlbaaiqneofaacqjaimaaakpgnjaaaaioqjaaafmbgaaaalmaqcaaaqfameaadpaaieaahmaaehaacpbbmfaaaqlmpdaaaemmdaaaafmqhaaafoejpfaaengogcaaboqcaaaadpmjaaaafmakhaaadpecpaaaafoohaaacjlmpgaagqjiibaaenaaaaaaeqmlfaaabfeiofaaaaaaiiaabgefpdaadqqqiaaaahigieaaamnmmfaaanaaaaaafpmjcaaadihipcaaaaaagiaaagabneaaahppfaaaenqqhaaaimqqnaaaajqqdaaaapqgaaaaakljcaaaabhpncaaadehqkaaclplicaaacnqobaaalmhqdaaajdcqdaaaaajlaaaaclpndaaaepqndaaaaoiaaaaafpeaaaaakqobaaaaoqqhaaaabfqhaaaackqlgaahqqpmhaalkpkaaaaagqcaaaaanjaaaaabnqjaaaaipipfaaaljamiaaaaaaliaaaaacqdaaaaagpbaaaahqqqkbabqokilbaajjmmaaaaokidaaaangdaaaaanqpmcaaaaaafjaaaaaacmaaafbcliaaakqqlbaaadlnpdaaeqolqiaacfaopbaaaaaqlaaaaaalkaaaaaaimaaaailpiaaaacmodaaaadmidaaaahqnnbaaaniajeaaaqcaggaaemaakdaadmaancaaamemkaaaafqncaaabjoiaaaaildhlbaamhadqeaadnmoohaaaaaaghaaaaaajjaaaaacqbaaainofaaabjmqqeaablihqeaaaaainaaaaflppjaaaqpnfcaaacqfaaaaajobaaaaaokaaaaaaelphaaacpojpbaaipbgqfaagonpgaaabqqgaaaaeplpbaaabmdhjaaaaeoqgaaadmmopdaaepeeeaaafmaacaaafpmppfaafmgaiiaaaaaakhaabjahobaacpqodaaaafnqoaaaboifqcaaabacpcaaaacipdaaaapqniaaaagoaaaaaanhaaaaahoaaaaaaadmmcaaahpqqaaaepjoqdaacaaoqaaaaaaoqaaaaaapnaaaaaaqobaaaadqncaaanompeaaaqffqfaaanhpeaaaalqcaaaacnkgaaaaifbpaaaafibqaaaabkqiaaaaaenmgaaaepfkqaaaeqblqaaabkqnqcaaaaeapdaaaaaameaaaggajiaaafmpqhaaaejnnaaabnpgcaaaajhaaaaaandeaaaacqqqiaaacldakeaaacfepbaaadmoiaaaabndaaaaahocaaaaannifaaacppmpfaahqeamiaacphamgaaafpfpfaaaanqjaaabpqkaaaaeqjqeaaacmfqdaaaaagqdaaaabpnaaaaaiqeaaaacqneedaacnqqqqcaaakqgaaaalofaaaadqcaaaaaikaaaaaagqoldaaacoahnaaaakjbpcaaaaiqpbaacjpqpcaallfjqdaaaaajmaaaaaagpbaaaaaaojaaaaaammaaafdgphaaamqpjbaaaajocaaaacqmaaaaakqhaaaaaqqqiaaaeqoipdaabpgallaaakphmqaaabjppkaaaaahqgaaaaeqqeaaclpqqhaakqnkqeaabdaeqfaaaaahqhaaaaajqiaaaaajqgaaajpfaaaaanonhaaaagoknbaaaajmpfaaaaaakkaaaaaahoaaadijppaaafmmjbaadqqohbaabjjpqeaaaahqmbaaaajqcaaaaadphaaaaaajpaaabkkqqdaacnqmfaaaaaaoeaaaaadqlaaaaakqjaaaaanqhaaaamqqeaaabnmqfaaaaaeqjaaaaaaokaaadopgaaaahpopaaaachcodaaaaaboeaaaaahpcaaaafpoebaaepqqqgaaepnmlbaaabknnbaabnkeoeaainahmaaacmopcaaaafppcaaaaihdndaaaiianeaaablqqcaaahpqiaaaaqhgpdaaeqahneaaaqcioiaaamoohaaaajqgaaaaaldocaaaaflkkaaaajqpdaaahphqhaaaccaqcaaaaagpaaaaaankaaaaadqddfaaalokqgaaalqnfaaaaaqlaaaaagqkaaaaallaaaaaamplfaaaaopmplaaamnaaqfaagpelqeaaanqojaaacppqlaaaiqldaaaanjaaaaafqdjldaakppqqlaagqkhqfaaadepiaaaaephaaaaacnqiaaaalqgcaaacqiaaaaafqjbaaaafqqncaaabqgioaaaalkbqfaaadpqqdaaapnaddaaappipfaaaiqqhaaaahqqbaaaammpkaaadqakpbaacqfhpdaabmqphaaaabnpiaaaaloipaaacqdancaafpaakfaadkaakfaadnabpdaaamkllaaaabmleaaaaiqnaaaaahoqeaaaabmqnmbaalqqojaaakqobaaaaaojaaaaadqbaaaaamjaaaaaaiqfaaaabnlqaaaaakandaaaadbqbaaaaajmaaaaadpfaaaaaopiidaaahmmmnbacppdaaaalplmaaaaikaqaaaabdcqaaaaaaemaaaaabmjaaaaaoqnnpdacnommibaammopbaabplgfaaagpmeaaaaglingaaaaaabnaaaaaaajdaacgbgodaablqniaaaakqqlaaablhgqdaaaaakpaaaaaaphaaaaaapjaaaaaahnaaaafekqaaaakqqkaaaaaejaaaaaamlaaaaaenqeaaaamgoeaaaeqjpndaaemmqogaaaaaqeaaaaacqdaaaabogaaaaahqbaaaaankaaaaaaohaaaaadqkidaaaaqnmohaaaojelnaaacmqmeaaaapfaaaaaeqhaaaabnqajcaafqlfqjaahqoqqhaablpqkaaaaanqdaaaabqlaaaaahldbaaaboqnnaaadqmbggaaekeaeiaaiiaalfaahjacoaaabmemkaaaagojaaaaalppqjaaeqoijdaaemaaaaaagqpdaaaadllmaaaaaacqaaaacmjqaaaaalqiaaaaeppiaaaaiqqqdaaababpfaaaaaalgaaaaadpcaaaaepqogaagqqpldaaholaaaaaaadpnbaaacpqqcaaankfpaaaagcliaaaaagocaaadiqiaaadqqqqiaabeefngaaaaagobaaaabqkaaaaanobaaaacqmkdaaafqpoqbaadqmapiaaalqjqiaaaalplbaaappkcaaaaqfilaaaajmboeaaagqqpcaaaaelbaaaaaahhaaaaaaclaaaakmnlaaaaabmgaaaaalpcaaaaiqgbcaaeqjbpjaanpgkqgaamqqqqbaabheonaaaaaaojaaaaabncaaaaamoaaaaagoaaaaabofaaaaajmamhaaamogqobaagqqqfaaaaadoaaaaaaoeaaaaagnbaaaaapeaaaaaeqhecaaaiqljpfaafobakjaaalmfnfaaabnqjaaaagmnhaaaaqkqmaaaanhqjaaaabpnaaaaacqnaaaaakhkcaaaanendaaaahpjaaaaafqkaaaaaiqqfaaaaoobmaaaapkaheaacqhacjaacqiaglaabmooqfaaaepqibaaanqqjaaacqhhqaaaaealkaaaabnodaaaaahplbaaaabcnkaaaijbmlaaalqqpbaaabjqqdaaaoliqiaaaeaapgaaaaahqdaaagmqqjaabqoqfaaaaciqaaaaaamhaaaacoqmgaaabkioqbaaaaakpcaaaacqmaaaaadqmaaaaaalqcaaahkppcaadnlhcaaaackkmpkaajqmipgaanjaembabqdbncaaafajhaaaaadnbaaaaamhaaaaaaocaaaaaaidaaaaacqiaaaaajpbaaaaamkaaaaaaohaaaaaakpqqobaaeqbepgaaafopkaaahoniaaabpnooaaaannnqdaaaeonqeaaaaaameaaaaaaoeaahqjkpcaabinpiaaaacolaaaaakqbaaaabqjaaaaaeqfaaaaafqmmlbaaeqokolaacpkgqkaaadpqkbaaahpmaaaadpiocaaaafclaaaaablicaaaaiqqpeaaabecmgaaacenmaaaafnjbaaaaepokbaaahjajiaaaljcnhaaaepoeaaaagppbaaaeobnhaaahnbfnaaaahoqqbaaaahqqlaaagqqqqaaalqqqjaaacjlokaaaaaakgaaaaaelbaaaacocaaaaaldaaaaaeqilhaaakqpqgaadqegpaaadianiaaaagqqngaaadonjdaaaaogaaaaaepcaaaaabogaaaaahpbaaaaanhaaaaaanfaaaaaaohfebaaakqnooaaajobeqdaabmnqjbabppcaaaahonjaaaajjgnaaaabaimaaaaaaimaaaaaalgaaaaahqqqhaaaqpmmdaagqqphaaaclmqqfaaaaaopcaaaabqlaaaaaaooaaaaaafqjaaadhmqhaadqqplbaaahqqqnaaaijippaaaaaeqhaaaeimqfaadqqqohaaadiqdaaaaapnaaaaahqdaaaaaeofaaaaanoaaaaacqkaaaaaeqhaaaaagqqpeaaaeqjeqcaabpngqlaaaenqpfaaacojbaaabmmliaaaeobandaainaakgaafqbaijaaaqaaljaaanlkpeaaadpqfaaaafqlaaaaamnnlaaaanigqaaaahoqqeaaaahiohaaaeaaimaabplinlaaaflmodaaagmnfaaacqjipcaaimadpiaaepmqnbaaaccqgaaaaabqbaaaaafqaaaaadqoaaaaafmiabaaalqfngaaacpqmbaaaakqgaaaabpqhaaaaiqqlaaaalqqjaaaagmmdaaabjpqgaaanpkqlaaafdeqhaaaaaiqhaaaaabnpfaaaaacnlaaamfdnoaaakqqofaaaeolaaaaacqqdaaaaaoqfaaaaaqqdaaaabpqcaaaacpnaaaaaeqlaaaaafqobaaaeqpbaaaagoqeaaaaaaqiaaaaadqgaaaaagqbaaaaanlaaaaadqqmkfaadqqqqiaaabjpldaaamjblgaaanhgqiaaaekmpeaaaaaamgaaihaapfaabmkeqdaaaanqiaaaaipqkaaaahkkpaaaaaahnaaaaaeombaadqqqmeaabkqhaaaaaijaaaaaanbaaaaaaaflagaaadphgqbaanjbnhaagpcgpaaaokaomdaaoqqqodaafloncaaaaahjaaaaackpbaaadqqnnaaafqmbmbaahnfahfaacoaahkaaamcamhaaajmmqeaaaakqgaaaaaleaaaaabqedaaaakjqeaaacofqcaaainhqlcaakqqqobaaaalnaaaaaalhaaaaaenoiaaadodbqdaahjaaogaaieaaqeaaigaaqaaadlaboaaaameglaaaafqobaaaafoaaaaaamjaaaaaapdaaaaabqaaaaaabqcheaaadqqqqjaaappekqaaaeoqmhaaadmqnaaabojknaaaacakkaaaadhpqkaaaqqpdaaaadnhaaaaaaqcaaaaaepaaaaaaacnnaaaaamkqaaaahnilaaaafqqeaaaadqqeaaacojhnbaablidjiaaaafkpqaaakmobaaaaqqqmaaafqidqaaainaaihaaimaagiaainaemiaahqqqnaaaaloibaaaafilfaaaanqmmaaabqjajdaadqgaggaadlbafgaaamaalgaaaofmpbaaagqncaaaaelqqcaaaiijoaaaaaalmdaagpqqpgaadhlnaaaaaapcaaaaadqaaaaaafmaaaaaablqqhaaahniqfaaaabbqeaaachnqpaabpqqmdaabieqcaaaaajlaaaaaboeaaaacoqgaaaamompaaaalcimaaaaaallaaaaacqeaaaaahnaaaaaboniihaacpqqpiaaaamnaaaaacqmaaaaaeqgaaaaakqiaaaaaiqqpfaaaiqagpbaahqekqdaablqqmaaaaafodaaaaajqiaaaajqqfaabnpmqbaaemdkpaaaaaalmaaaaaaimaaaaaafneaaaaafpgaaaaepqeaadlqkqeaaeldaqeaaaaabqeaaaaadqdaaaaafqeaaaaagpeaaadnpfaaabpnkpaaacqdcjaaaamnohaaaakqjaaaabqejlbaaapdaiiaaadmpmhaaaaojaaaaaaonaaaaaalqcaaaaaoqfaaaaanqeaaaaaqqeaaaabqqaaaaaaomaaaablpncaaainfojaaadpbkmaaaahpoqdaaaaaaniaaaaaamiaaciefqhaabpqpibaaaalnfaaaadqndaaaakqcaaaaeqqnhaaaeqliqcaaapiapgaaajoepeaaabkqlbaabhpqqoaakqlgdbaahqqmaaaaiqmqeaaabeaniaaaaaapiaaaaahqcaaaanpfaaaaaakiaaaaagodaaaaaliaaaaadqicaaaagqqqpdaaaqcaimaaalmflmaaabiqpcaaabkpkaaabnlimaaacjangaaaaaaqbaaaaaaokbaaaaabjkaaanhacqaaaclpqmaaaenmbaaacpoqnaaagqegqfaaipbamiaaimaamiaafnabniaabpkmqdaaagqneaaaadlaaaaaamlaaaaabobaaaaacpaaaaaaeppqpcaabqieilaabqlhkmaaafkmphaahmoqiaaaiqoplaaaclcqgaaaaajqifaainqqmfaahqmdaaaaeqeaaaaajmaaaaaaaacofaaaabllaaaaahobaaaafqdegcaaoqoqqkaajmhiqeaaaaanmaaaaadpgaaaaaanqgaaadlqqfaafqqqqeaaekjqqeaaaaanqeaaaaamqeaaaacqqhaaaabmofaaabmiaaaaalpfaaaacqfaaaaafqaaaaaafmioodaaeqqjmiaaanialiaaaboqlbaaajqqhaaahqmhlcaannbaaaaakqkhaaaaaimqkaaaaaafqdaaabalqbaaahqqgaaaaeqpeaaaaiqqeaaaamqnaaaacqqkaaaadqqiaaaacqqmaaaaajqqeaaaadmolaaaaclqqqeaafliiqbaaaaaogaaacknqnaaamqqjcaaacfoaaaaaaljaaaaaaqgaaaaajmngaaaaqiipcaaaqkjqfaaaemlmfaaaaaaiiaaaaaajhaaaiehqcaaakqqhaaaaaaikaaaaaangaaaaafnaaaaacodkkaabopkqgaaoompqcaadaaioaaaaaafkaaaapnbaaaaaooeaaaaabemaaaaaagmaaaaaalkaaaaabqigfaaanqqqoaaaknkgcaaajmmnhaaapffecaaepkeaaaacllplaaaaaaakfaaaaaahhaaflefobaaajqndaaabjpqjaaagmbcqaaaabaioaaaaakpdaaaaahpfaaaaaaencaacheeodaaajqqkaaaalkaaaaaanpaaaaaamqfaaaabpqfaaaaadnkaaaaaakoaaaaaflqjfbaamqqqqmaahpjfaaaaoqopaaabqiegeaaepbagfaadlaahfaadlabncaabninnaaaagplbaaaaacjngaaalpijkaadqkenfaabpqpphaaaaabobaaaaalgaaaaabnaaaaaafeaaaaaagqgaaaadqjaaaabnnbcbaahqfbokaamqimqcaacmpqlaaaaaiqeaaaaaipaaaaadpqqgaaadohpdaaaaaeoaaaacjpqoaaahqogcaaaaiiaaaaacqcaaaaafmaaaaaajqqnbaaamnoqhaaaaagqeaaaaanobaaabkqgaaaahqiaaaacpqmhaaaajoqqcaaaemqkaaaapmmlaaaabajhaaaaehpnhaagqqpkdaabemhaaaaacqcaaaaagmaaaaaablqqiaaafljqlaaaaacqgaaagjmqjaabqqqodaaadfqhaaaaaioaaaaabqfaaaaaaephaaaadpmaaaabomaclaakoaanmaalpmpqfaaekiqlaaaaacqeaaaaagoaaaaahqqpiaaamppqlaaaadopcaaabombaaaabqpfaaaaadmpaaaaaemobaaakpkeaaaainlbaaaepfmgaaaaaakeaaaaagqeaaaaafnpdaaabaahmaabpihmmaaagoqpfaaaiqqlaaaaeinoaaaaaaniaaaadmqicaaagqqqjaaaaoicaaaadqbaaaaalmaaaaaacqmaaaaafqqbaaaacqpaaaaagqoaaaaaiqjaaaaahqoaaaaaiqlaaaaacpnaaaaablpiaaaaapqiaaaaanqkaaaaaqqgaaaacqqgaaaafqqfaaaafqpbaaaacppdaaaabmgaaaaampaaaaaeqkaaaaahqkbaaaaiqqphaaagqjjqdaaaiqnplaaabkpoeaaablqqkaaanoimlaaaeaaneaaaaadpaaaacpqqjaaadnqibaaaahkaaaaaandaaaaepqqqeaaeqpjhbaaapobaaaaafqjaaaaaaoqaaaaaajqfaaadknqeaaafqqmaaaaafomfaaaanqqjaaaalqqjaaaalqqhaaaakqqcaaaanqpaaaaaoqnaaaaahnqiaaaaaiojaaaajpqpaaaepfioaaaiobohaaabpnmaaaaanqnaaaaamkphaaaackqfaaaahhnqeaaanngmhaaakeklbaaaiqkaaaadoqaaaaaiilfaaaaekjiaaaablqgaaaaacmkaaaaaloojaaadpbkjaaachakiaaaaacqcaaaaakqgaaaahqnoqeaaepaafeaafnlbaaadqlimaaafqaandaafnaaghaahkaaihaaenabofaabpfmkaaaahqkbaaaaabhmobaabnienaaakqjplaabqppqdaaaljdoaaaaaafjaaaaaahiaaaaaaigaaaajqngaaaagfqqaaaaaipfaaaaafodaaaaaajpcaaaaaalmaaaeilpmaaalomiaaaagqqiaaacqijqdaaiqbajjaajmaaimaakmaaikaainaajiaacqigpdaaaiqpiaaaadqmcaaaagqqdaaaajqqaaaaajqqbaaaajqqaaaaajqnaaaaahqnaaaaadoqdaaaamqoiaaahqkoqaaaeqloqeaaafoqqiaaaaaaqiaaaaaeqgaacmjqpbaabjqodaaaaadojaaaaanlbaaaajoaaaaaeqeaecaammhoqkaanqolqeaaccalnaaaaadqjaaaagpqdaaadqmpiaaaaeaogaaaaacqgcaaaeoqqiaaapqhaaaaagqaaaaaahjaaaaaaaohaaaaaappbaaaacqpbaaaagqpaaaaajqnaaaaaiqpbaaaaeqqgaaaaanmaaaaepolcaaahkbllaaabnenqcaaadlhjgaaaaaafiaaaaaafiaadmadnfaacnqqiaaablmbaaaaiqmjaaaahihmaaaabbeoaaaaaaflaaaaaaljaaaaboqqpkaaanlimiaaaajnaaaaadpeaaaaamlaaaaaaqlieaaaapqimfaaaonabpbaaimaeqcaaaimnkbaaflqmaaaaqmedaaaeqgdaaaaepqqjaaaaaadqgaaaaaalgaaaabipbaaagqnbaaaaanndaaaaeqiaaaaajqbaaaaanqfaaaacqqoibaaeqqgqjaaaiqlqkaaaboqnbaaaakkaaaaagpdaaaaapgfbaaahpcqdfaallgqpkaamqqqibaaeinmaaaaaanjaaaaabhkdaaaaiqqmaaaaiqqmaaaakqqfaaaahqqbaaaaoqpbaaaamqqbaaaabjmjaaaalqjiaaaaongpcaaajggkaaaabonaaaaabniaaaaafhmaaaaanakaaaaanoiaaaaaenqqqkaalpmnqfaaaaamlaaabafpcaaaonppgaaapqpjcaaabqhaaaaagocaaaaabldaaaaajqaaaaabqfabcaagqcbnkaahqjpnaaacjmqbaaaaaojaaaaacqhaaaacpqqncaabkioqiaaaaaqpbaaaaaqiaaaaaaooaaaaaalqbaaconqqdaacpqofaaaakqjbaaahqjolaaaiobhocaacooopdaaaceeqeaaadaanjaacpiioiaaaipnkaaaaajpbaaaaeqmaaaaapocldaaeqjeqkaajqlnqcaaajqqoaaaaaiqgaaaaajqcaaaafmkeaaaafqqqdaaaaqqqaaaadqqnaaaaeqqmaaaaiqqiaaaakqqhaaaaimmeaaaakleaaaaakpnnbaaailaoeaaaanpnaaablqqaaaabpdjkaaaaogpkaaaaiohbaaaadqmmhaaamnnqgaaacagoaaaabenkbaaajqqqiaaaemmhbaaaaogaaaaaeqcaaaaaemncaaaafqqfaaaafqqgaaaajqpaaaaakqoaaaaamqmaaaaafqlaaaaagqnaaaabfmqocaaiqqqqdaagjcmmaaaaafqiaaaaabnqjaaaaabokaaablppfaaagqmfaaaaaafpiaaaacpqjaaadpqqkaahqkiqhaaabaiqeaaaaalqbaaaaajqbaaaaaioaaaaadpkbaaaalkqeaaaambpgaaaadepeaaaagpgaaaepqjaaaaanqpjdaaaaejohaaaagnhaaaakngpaaaamiemaaaaabpdaaaaakpcaaaaabfpcaaaokcflaaachnpiaaacpnaaaaanqqjaaafqjgqeaafqdbohaagqeaqiaadqmgqmaaaoqqqeaaacnpiaaaaaipiaaaadqmqeaaackbqeaaaaaioaaaaajpdaaadqoeaaaaepohbaaaaajmoeaaaeoqpbaafqieqhaainaeqmaahqpqndaaagmqeaaaaalmaaaaaaqhaaaaadqcaaaaaajmaaaaaeqfabaacojafpbaiqjmqjaafqnnnaaaaabphaaaaaeqbaaaaammaaaaaaajpaaaabkqqbaafqpoqaaabiakqaaaaaalqaaaaaakpaaaaaamqdaaaaaiqdaabimqqhaahqmmmfaaendaaaaaeqqnaaaacigpgaaaahajmaaaaqlnmaaaafnmfaaaaabniaaaaajpdaaaacqjcbaaconbqgaalqgiqdabqqqqnaaahmnqkaaaaaaphaaaaagqaaaaaamnaaaaafpdgpaabolannaakqnmqfaalmmqocaaaadqjaaaaaiqdaaaabiijmhaaiqmnqfaalgailaaapdbpdaaabakjaaaaadnbaaaaanhaaaaablbaaaaaommmgaacpiiieaafmaaaaaaiqmlhaaabeejphaaaaaaiiaablefohaaamqqibaaafqpeaaadpnnmaaahobaqfaamjablkaakkaahnaagpaaimaabohgplaaafpqodaaafmjbaaaaoonnaaadmbbneaahiaagiaaiiaafiaafkaaleaabpjlnaaaahpmcaaaaepiaaaaapopfaaaiqfdoaaaflaakfaafjaaiiaaaoaakiaaaonnqbaaacoohaaaakkoqoaaaoieaaaaaqaglfaadqokkjaadofajiaaaaagnaaaadjndaaaainbaaaaagqqqkaaanpjgaaagqeaaaaampecaaaaiqqqpbaaagijqeaaabdnpbaaahqpdaaackpqqoaahlegpjaaaagpmaaaadqjaaaaafqiaaaaaalpcaaaabgqcaaabqqgaaaaajoodaaaenbelaaaboblhgaaapnjmdaaabooaaaaafomaaaaambjfaaaalmndaaaadmdaaaaanocaaaadkaaaaaaaadfdaaaekqqqeaagqeaijaaapmejmaaacnqoeaacoqoeaaaelfnmaaaaacphaaaaaeqeaaaaabnnbaaaaacqeaaabdlpcaabmqjcaa", "valY": "0172727051519687507092056249198232669455600283705650824070924143128401400733631862046695772956890886759811920422322594716068485265809510699224020160845404966917984637851591463580316233138244533540248258269024287608553772530978571895626361931288265680722534640522694468037376963897623760998312974040678007726118196563067416517942531094727743371167518820930194719265641874394187131230294154475000553863"};
+
+// ---- The network: 64 pixels -> 6 hidden -> 10 outputs, sigmoid everywhere, squared error. Same math as the notebook. ----
+const NIN = 64, NH = 6, NOUT = 10, STEP = 0.5;
+const sig = z => 1 / (1 + Math.exp(-z));
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function decodePix(s) { const out = []; for (let i = 0; i < s.length; i += 64) { const r = new Array(64); for (let k = 0; k < 64; k++) r[k] = (s.charCodeAt(i + k) - 97) / 16; out.push(r); } return out; }
+const TRAIN_X = decodePix(DATA.trainPix), TRAIN_Y = [...DATA.trainY].map(Number);
+const VAL_X = decodePix(DATA.valPix), VAL_Y = [...DATA.valY].map(Number);
+
+function newNet(seed) {
+  const rnd = mulberry32(seed * 1013 + 7);
+  const u = lim => (rnd() * 2 - 1) * lim;
+  const l1 = 1 / Math.sqrt(NIN), l2 = 1 / Math.sqrt(NH);
+  return {
+    W1: Array.from({ length: NH }, () => Array.from({ length: NIN }, () => u(l1))), b1: new Array(NH).fill(0),
+    W2: Array.from({ length: NOUT }, () => Array.from({ length: NH }, () => u(l2))), b2: new Array(NOUT).fill(0), rnd,
+  };
+}
+function cloneNet(n) { return { W1: n.W1.map(r => r.slice()), b1: n.b1.slice(), W2: n.W2.map(r => r.slice()), b2: n.b2.slice() }; }
+const target = label => Array.from({ length: NOUT }, (_, j) => j === label ? 1 : 0);
+
+// forward; hOverride lets a page pretend one hidden activation is something else ("what if")
+function forward(net, x, hOverride) {
+  const z1 = net.W1.map((w, i) => net.b1[i] + w.reduce((s, wk, k) => s + wk * x[k], 0));
+  const h = z1.map(sig);
+  if (hOverride) h[hOverride.i] = hOverride.v;
+  const z2 = net.W2.map((w, j) => net.b2[j] + w.reduce((s, wi, i) => s + wi * h[i], 0));
+  const o = z2.map(sig);
+  return { z1, h, z2, o };
+}
+const errorOf = (o, label) => o.reduce((s, v, j) => s + (v - (j === label ? 1 : 0)) ** 2, 0);
+const guessOf = o => o.indexOf(Math.max(...o));
+
+// every blame and every gradient, exactly what learn() works out inside train_one
+function backward(net, x, label, fw) {
+  fw = fw || forward(net, x);
+  const t = target(label);
+  const blameO = fw.o.map((v, j) => 2 * (v - t[j]));                       // blame on each output
+  const botO = blameO.map((b, j) => b * fw.o[j] * (1 - fw.o[j]));          // through the squash
+  const gW2 = botO.map(b => fw.h.map(hv => b * hv));                       // weight's slope = blame_on_total * input
+  const slices = fw.h.map((_, i) => botO.map((b, j) => b * net.W2[j][i]));  // share each output sends to hidden i
+  const blameH = slices.map(s => s.reduce((a, b) => a + b, 0));            // the bucket
+  const botH = blameH.map((b, i) => b * fw.h[i] * (1 - fw.h[i]));
+  const gW1 = botH.map(b => x.map(xk => b * xk));
+  return { fw, blameO, botO, gW2, gb2: botO, slices, blameH, botH, gW1, gb1: botH };
+}
+function trainOne(net, x, label, step = STEP) {
+  const g = backward(net, x, label);
+  for (let j = 0; j < NOUT; j++) { for (let i = 0; i < NH; i++) net.W2[j][i] -= step * g.gW2[j][i]; net.b2[j] -= step * g.gb2[j]; }
+  for (let i = 0; i < NH; i++) { for (let k = 0; k < NIN; k++) net.W1[i][k] -= step * g.gW1[i][k]; net.b1[i] -= step * g.gb1[i]; }
+  return g;
+}
+function accuracy(net, X, Y) { let r = 0; X.forEach((x, n) => { if (guessOf(forward(net, x).o) === Y[n]) r++; }); return r / X.length; }
+
+// half-trained: a fresh seeded network that has seen only the first `count` training digits once (shuffled)
+function halfTrained(seed, count) {
+  const net = newNet(seed);
+  const order = TRAIN_X.map((_, n) => n);
+  for (let n = order.length - 1; n > 0; n--) { const m = Math.floor(net.rnd() * (n + 1)); [order[n], order[m]] = [order[m], order[n]]; }
+  for (let n = 0; n < count; n++) trainOne(net, TRAIN_X[order[n]], TRAIN_Y[order[n]]);
+  delete net.rnd;
+  return net;
+}
+// validation digits the network gets wrong, worst-looking first; each paired with a 'rival': a digit of the label it wrongly guessed, which it gets right
+function wrongCases(net) {
+  const rows = VAL_X.map((x, n) => { const fw = forward(net, x); return { n, label: VAL_Y[n], guess: guessOf(fw.o), err: errorOf(fw.o, VAL_Y[n]), right: fw.o[VAL_Y[n]] }; });
+  const right = rows.filter(r => r.guess === r.label);
+  return rows.filter(r => r.guess !== r.label).sort((a, b) => b.err - a.err).map(r => {
+    const rival = right.filter(q => q.label === r.guess).sort((a, b) => a.err - b.err)[0] || right[0];
+    return { ...r, rival: rival.n };
+  });
+}
+
+
+// ---------- tiny helpers ----------
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const f2 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2), f3 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(3), p3 = v => v.toFixed(3);
+const T = (val, label, cls = "") => `<span class="term"><span class="${cls}">${val}</span><small>${label}</small></span>`;
+const an = n => (n === 8 ? "an " : "a ") + n;   // "an 8", "a 7"
+const sgnWord = v => v < 0 ? "up" : "down";      // a negative slope means turning up shrinks the error
+function hexA(hex, a) { const h = hex.replace("#", ""); const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+// A canvas's design size (CSS pixels) lives in data-w / data-h. Its width/height attributes hold device pixels, so never read those back.
+const dims = c => { if (!c.dataset.w) { c.dataset.w = c.getAttribute("width"); c.dataset.h = c.getAttribute("height"); } return [+c.dataset.w, +c.dataset.h]; };
+function setDims(c, w, h) { dims(c); if (w != null) c.dataset.w = w; if (h != null) c.dataset.h = h; }
+function fitCanvas(c) { const dpr = window.devicePixelRatio || 1, [w, h] = dims(c); if (c._w !== w || c._h !== h || c._dpr !== dpr) { c.style.width = w + "px"; c.style.height = h + "px"; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c._w = w; c._h = h; c._dpr = dpr; } const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); return g; }
+function fitWidth(c, max, min = 200) { const box = c.parentElement, cs = getComputedStyle(box); const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const w = Math.max(min, Math.min(max, Math.floor(avail))); setDims(c, w, null); return w; }
+function drawDigit(c, x) { const g = fitCanvas(c), s = c._w / 8; for (let k = 0; k < 64; k++) { const v = Math.round(255 * (1 - x[k])); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect((k % 8) * s, Math.floor(k / 8) * s, s + .5, s + .5); } g.strokeStyle = css("--line"); g.strokeRect(.5, .5, c._w - 1, c._w - 1); }
+const ANG = v => 150 * Math.tanh(v / 4) * Math.PI / 180;
+const VAL = a => { const d = Math.max(-149.5, Math.min(149.5, a * 180 / Math.PI)); return 4 * Math.atanh(d / 150); };   // angle back to a weight
+const ptrAng = (e, cx, cy) => Math.atan2(e.clientX - cx, cy - e.clientY);   // 0 at 12 o'clock, clockwise positive
+const unwrap = d => d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;   // knob angle (from 12 o'clock): squashed so huge weights still fit
+function wColor(w, m) { const t = Math.min(1, Math.abs(w) / (m || 1)); return hexA(w >= 0 ? css("--pos") : css("--neg"), .1 + .75 * t); }
+
+// outputs list; ghost = earlier outputs (gray tick); focus = output row to outline
+function renderOuts(el, o, label, ghost, focus) {
+  const g = guessOf(o);
+  el.innerHTML = o.map((v, j) => `<div class="orow${j === label ? " label" : ""}${j === g ? " guess" : ""}${j === focus ? " focus" : ""}" title="output ${j}: ${v.toFixed(4)}${j === label ? " (right answer, target 1)" : " (target 0)"}"><span class="d">${j}</span><span class="obar"><i style="width:${(v * 100).toFixed(1)}%"></i>${ghost ? `<u style="left:${(ghost[j] * 100).toFixed(1)}%"></u>` : ""}${j === label ? `<s style="left:calc(100% - 2px)"></s>` : ""}</span><span>${v.toFixed(3)}</span></div>`).join("")
+    + `<div class="small" style="margin-top:4px">Guess: <b>${g}</b>${g === label ? " ✓" : ` ✗ (should be ${label})`} · error <b class="mono" style="color:var(--back)">${errorOf(o, label).toFixed(4)}</b> · green row = right answer</div>`;
+}
+
+// ---------- big dial ----------
+function makeDial(parent, { size = 96, cap = "", onDrag }) {
+  const wrap = document.createElement("div"); wrap.className = "dial";
+  wrap.innerHTML = `<canvas width="${size}" height="${size}" tabindex="0" role="slider"></canvas><span class="v"></span><span class="cap">${cap}</span>`;
+  parent.appendChild(wrap);
+  const c = wrap.querySelector("canvas"), v = wrap.querySelector(".v");
+  const d = { el: wrap, c, value: 0, help: 0, rel: 0, from: null, glow: 0 };
+  let rot = null;   // turn it like a real knob: the pointer's angle around the center drives the knob's angle
+  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); const r = c.getBoundingClientRect(); rot = { cx: r.left + r.width / 2, cy: r.top + r.height / 2 + 2 }; rot.last = ptrAng(e, rot.cx, rot.cy); rot.a = ANG(d.value); e.preventDefault(); });
+  c.addEventListener("pointermove", e => { if (!rot) return; const now = ptrAng(e, rot.cx, rot.cy); rot.a += unwrap(now - rot.last) * (e.shiftKey ? .25 : 1); rot.last = now; rot.a = Math.max(-149.5 * Math.PI / 180, Math.min(149.5 * Math.PI / 180, rot.a)); onDrag(VAL(rot.a)); });
+  const end = () => { rot = null; }; c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  c.addEventListener("wheel", e => { e.preventDefault(); onDrag(d.value - Math.sign(e.deltaY) * (e.shiftKey ? .01 : .05)); }, { passive: false });
+  c.addEventListener("keydown", e => { const k = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05 }[e.key]; if (k) { e.preventDefault(); onDrag(d.value + k); } });
+  d.draw = () => {
+    const g = fitCanvas(c), S = size, cx = S / 2, cy = S / 2 + 2, r = S * (d.help2 !== undefined ? .27 : .33), a = ANG(d.value), top = -Math.PI / 2;
+    g.lineCap = "round";
+    g.strokeStyle = css("--chip"); g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, r, top - 150 * Math.PI / 180, top + 150 * Math.PI / 180); g.stroke();
+    g.strokeStyle = d.value >= 0 ? css("--pos") : css("--neg"); g.beginPath(); g.arc(cx, cy, r, top + Math.min(0, a), top + Math.max(0, a)); g.stroke();
+    if (d.from !== null && d.glow > 0.01) { const af = ANG(d.from); g.strokeStyle = hexA(css("--hl"), .9 * d.glow); g.lineWidth = 9; g.beginPath(); g.arc(cx, cy, r, top + Math.min(af, a), top + Math.max(af, a)); g.stroke(); }
+    g.fillStyle = css("--panel"); g.strokeStyle = css("--edge"); g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, r - 7, 0, 2 * Math.PI); g.fill(); g.stroke();
+    if (d.ghost != null) { const ag = ANG(d.ghost); g.strokeStyle = css("--hl"); g.lineWidth = 4; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + (r - 9) * Math.sin(ag), cy - (r - 9) * Math.cos(ag)); g.stroke(); g.setLineDash([]); }
+    g.strokeStyle = css("--ink"); g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + (r - 9) * Math.sin(a), cy - (r - 9) * Math.cos(a)); g.stroke();
+    if (Math.abs(d.help) > 1e-9) {               // green arrow: the way to turn that shrinks the error
+      const dir = d.help > 0 ? 1 : -1, span = (12 + 50 * Math.min(1, d.rel)) * Math.PI / 180, R = r + 9;
+      g.strokeStyle = hexA(css("--right"), .35 + .65 * Math.min(1, d.rel)); g.lineWidth = 2 + 3 * Math.min(1, d.rel);
+      const a0 = top + a + dir * .12, a1 = a0 + dir * span;
+      g.beginPath(); g.arc(cx, cy, R, Math.min(a0, a1), Math.max(a0, a1)); g.stroke();
+      const hx = cx + R * Math.cos(a1), hy = cy + R * Math.sin(a1), tx = -Math.sin(a1) * dir, ty = Math.cos(a1) * dir, hs = 5 + 3 * Math.min(1, d.rel);
+      g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(hx + tx * hs, hy + ty * hs); g.lineTo(hx - ty * hs * .8, hy + tx * hs * .8); g.lineTo(hx + ty * hs * .8, hy - tx * hs * .8); g.fill();
+    }
+    if (d.help2 && Math.abs(d.help2) > 1e-9) {   // orange arrow on an outer ring: the way that protects the other digit
+      const dir = d.help2 > 0 ? 1 : -1, rel = Math.min(1, d.rel2 || 0), span = (8 + 50 * rel) * Math.PI / 180, R = r + 17;
+      g.strokeStyle = hexA(css("--keep"), .3 + .7 * rel); g.lineWidth = 1.5 + 3 * rel;
+      const a0 = top + a + dir * .12, a1 = a0 + dir * span;
+      g.beginPath(); g.arc(cx, cy, R, Math.min(a0, a1), Math.max(a0, a1)); g.stroke();
+      const hx = cx + R * Math.cos(a1), hy = cy + R * Math.sin(a1), tx = -Math.sin(a1) * dir, ty = Math.cos(a1) * dir, hs = 4 + 3 * rel;
+      g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(hx + tx * hs, hy + ty * hs); g.lineTo(hx - ty * hs * .8, hy + tx * hs * .8); g.lineTo(hx + ty * hs * .8, hy - tx * hs * .8); g.fill();
+    }
+    v.textContent = f3(d.value);
+    c.setAttribute("aria-valuenow", d.value.toFixed(3)); c.setAttribute("aria-label", cap.replace(/<[^>]+>/g, ""));
+  };
+  return d;
+}
+
+// ---------- grid of small knobs (stages 4 and 5) ----------
+// cells: [{get, set, grad, faded}] laid out cols x rows; one canvas; drag a cell vertically to turn it
+function makeKnobGrid(canvas, { cols, rows, cell, cells, onChange, onHover, gap = 2 }) {
+  const size = () => setDims(canvas, cols * cell + (cols - 1) * gap, rows * cell + (rows - 1) * gap);
+  size();
+  const G = { canvas, cells, anim: null, from: null, glow: null, scaleM: 1 };
+  G.setCell = c => { if (c !== cell) { cell = c; size(); } };
+  const at = e => { const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; const ci = Math.floor(x / (cell + gap)), ri = Math.floor(y / (cell + gap)); return ci >= 0 && ci < cols && ri >= 0 && ri < rows ? ri * cols + ci : -1; };
+  let drag = null;
+  canvas.addEventListener("pointerdown", e => { const i = at(e); if (i < 0 || !cells[i]) return; canvas.setPointerCapture(e.pointerId); const r = canvas.getBoundingClientRect(); const cx = r.left + (i % cols) * (cell + gap) + cell / 2, cy = r.top + Math.floor(i / cols) * (cell + gap) + cell / 2; drag = { i, cx, cy, last: ptrAng(e, cx, cy), a: ANG(cells[i].get()) }; e.preventDefault(); });
+  canvas.addEventListener("pointermove", e => { if (drag) { const now = ptrAng(e, drag.cx, drag.cy); drag.a = Math.max(-149.5 * Math.PI / 180, Math.min(149.5 * Math.PI / 180, drag.a + unwrap(now - drag.last) * (e.shiftKey ? .25 : 1))); drag.last = now; cells[drag.i].set(VAL(drag.a)); onChange(drag.i, true); onHover(drag.i); } else onHover(at(e)); });
+  const end = () => { if (drag) { onChange(drag.i, false); drag = null; } }; canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("pointerleave", () => { if (!drag) onHover(-1); });
+  canvas.addEventListener("wheel", e => { const i = at(e); if (i < 0 || !cells[i]) return; e.preventDefault(); cells[i].set(cells[i].get() - Math.sign(e.deltaY) * (e.shiftKey ? .01 : .05)); onChange(i, false); onHover(i); }, { passive: false });
+  G.draw = (shown) => {
+    const g = fitCanvas(canvas); const vals = cells.map((cl, i) => cl ? (shown ? shown[i] : cl.get()) : 0);
+    const m = Math.max(.05, ...vals.map(Math.abs)); const grads = cells.map(cl => cl ? cl.grad() : 0); const gm = Math.max(1e-12, ...grads.map(Math.abs));
+    const pos = css("--pos"), neg = css("--neg"), ink = css("--ink"), right = css("--right"), hl = css("--hl"), line = css("--line");
+    cells.forEach((cl, i) => {
+      if (!cl) return;
+      const x = (i % cols) * (cell + gap), y = Math.floor(i / cols) * (cell + gap), v = vals[i], cx = x + cell / 2, cy = y + cell / 2, r = cell * .34;
+      g.globalAlpha = cl.faded ? .3 : 1;
+      g.fillStyle = hexA(v >= 0 ? pos : neg, .08 + .7 * Math.min(1, Math.abs(v) / m)); g.fillRect(x, y, cell, cell);
+      if (G.glow && G.glow[i] > .02) { g.strokeStyle = hexA(hl, G.glow[i]); g.lineWidth = Math.max(2, cell * .12); g.strokeRect(x + 1, y + 1, cell - 2, cell - 2); }
+      else { g.strokeStyle = line; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, cell - 1, cell - 1); }
+      const a = ANG(v);
+      if (G.from && G.glow && G.glow[i] > .02) { const af = ANG(G.from[i]); g.strokeStyle = hexA(hl, Math.min(1, G.glow[i] + .2)); g.lineWidth = Math.max(1.5, cell * .1); g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2 + Math.min(a, af), -Math.PI / 2 + Math.max(a, af)); g.stroke(); }
+      g.strokeStyle = ink; g.lineWidth = Math.max(1.2, cell * .07); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + r * Math.sin(a), cy - r * Math.cos(a)); g.stroke();
+      const rel = Math.abs(grads[i]) / gm;
+      if (rel > .04 && !cl.faded) {                  // green wedge: which way to turn
+        const dir = grads[i] < 0 ? 1 : -1, s = cell * (.12 + .16 * rel);
+        g.fillStyle = hexA(right, .35 + .65 * rel); g.beginPath();
+        const wx = x + cell - s - 2, wy = y + 2 + (dir > 0 ? 0 : cell - 4 - s);
+        if (dir > 0) { g.moveTo(wx, wy + s); g.lineTo(wx + s, wy + s); g.lineTo(wx + s / 2, wy); } else { g.moveTo(wx, wy); g.lineTo(wx + s, wy); g.lineTo(wx + s / 2, wy + s); }
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    });
+  };
+  // animate every cell from `from` values to the current ones, leaving a glow that fades
+  G.animate = (from, ms, done) => {
+    const to = cells.map(cl => cl ? cl.get() : 0), dmax = Math.max(1e-12, ...to.map((v, i) => Math.abs(v - from[i])));
+    G.from = from; const t0 = performance.now(); cancelAnimationFrame(G.anim);
+    const tick = now => {
+      const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      G.glow = to.map((v, i) => Math.sqrt(Math.abs(v - from[i]) / dmax) * (t < 1 ? 1 : 0));
+      G.draw(to.map((v, i) => from[i] + (v - from[i]) * e));
+      if (t < 1) G.anim = requestAnimationFrame(tick); else { fade(performance.now()); }
+    };
+    const fade = tf => { const g0 = to.map((v, i) => Math.sqrt(Math.abs(v - from[i]) / dmax)); const ft = n => { const k = Math.max(0, 1 - (n - tf) / 900); G.glow = g0.map(q => q * k); G.draw(); if (k > 0) G.anim = requestAnimationFrame(ft); else { G.glow = null; G.from = null; G.draw(); done && done(); } }; G.anim = requestAnimationFrame(ft); };
+    G.anim = requestAnimationFrame(tick);
+  };
+  return G;
+}
+function animateDials(dials, from, ms) {
+  const to = dials.map(d => d.value), t0 = performance.now(), dmax = Math.max(1e-12, ...to.map((v, i) => Math.abs(v - from[i])));
+  const tick = now => {
+    const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2, k = t < 1 ? 1 : Math.max(0, 1 - (now - t0 - ms) / 900);
+    dials.forEach((d, i) => { d.from = from[i]; d.glow = Math.sqrt(Math.abs(to[i] - from[i]) / dmax) * k; const keep = d.value; d.value = from[i] + (to[i] - from[i]) * e; d.draw(); d.value = keep; });
+    if (k > 0) requestAnimationFrame(tick); else dials.forEach(d => { d.from = null; d.glow = 0; d.draw(); });
+  };
+  requestAnimationFrame(tick);
+}
+
+// ---------- shared state ----------
+let SEED = 1, BASE = null, CASES = [], caseIdx = 0;
+const A = () => VAL_X[CASES[caseIdx].n], LA = () => CASES[caseIdx].label, GA = () => CASES[caseIdx].guess;
+// The network is fixed (seed 1) so every student sees the same digits and numbers. A teacher can still try ?seed=N in the address.
+function readSeed() { const q = parseInt(new URLSearchParams(location.search).get("seed"), 10); return q >= 1 && q <= 99999 ? q : 1; }
+// the digit to open on: one hidden node clearly loudest, its weight into the right answer at or below zero, and a moderate turn flips the guess
+function showcaseIndex(cases) {
+  let best = 0, bestScore = -Infinity;
+  cases.forEach((c, k) => {
+    const x = VAL_X[c.n], fw = forward(BASE, x), hs = fw.h.slice().sort((a, b) => b - a), i = fw.h.indexOf(hs[0]), w0 = BASE.W2[c.label][i];
+    if (hs[0] < .8 || hs[1] / hs[0] > .6 || w0 > 0) return;
+    const n = cloneNet(BASE); let need = null;
+    for (let w = w0; w <= 2; w += .05) { n.W2[c.label][i] = w; if (guessOf(forward(n, x).o) === c.label) { need = w - w0; break; } }
+    if (need === null) return;
+    const score = hs[0] - hs[1] - Math.abs(need - .85) * .3;   // a clear winner, and a flip that takes a modest turn
+    if (score > bestScore) { bestScore = score; best = k; }
+  });
+  return best;
+}
+function rebuildNet() {
+  SEED = readSeed();
+  BASE = halfTrained(SEED, TRAIN_X.length);
+  CASES = wrongCases(BASE);
+  const sc = showcaseIndex(CASES); CASES.unshift(...CASES.splice(sc, 1)); caseIdx = 0;   // the showcase digit comes first
+  $("netText").innerHTML = `After one pass over the 1,000 training digits this network gets <b>${(accuracy(BASE, VAL_X, VAL_Y) * 100).toFixed(0)}%</b> of validation digits right. It's half-trained on purpose.`;
+  setCase();
+}
+function setCase() {
+  const c = CASES[caseIdx];
+  drawDigit($("caseDigit"), A());
+  $("caseText").innerHTML = `#${caseIdx + 1} of ${CASES.length}: ${c.label === 8 ? "an" : "a"} <b>${c.label}</b> it reads as <b style="color:var(--back)">${c.guess}</b>`;
+  initS0(); initS1(); initS2(); initS3(); initS4(); initS5();
+}
+$("prevCase").addEventListener("click", () => { caseIdx = (caseIdx - 1 + CASES.length) % CASES.length; setCase(); });
+$("nextCase").addEventListener("click", () => { caseIdx = (caseIdx + 1) % CASES.length; setCase(); });
+
+// ladder: open one stage at a time; "Done" marks it finished and opens the next; click a header to reopen
+const stages = [...document.querySelectorAll(".stage")];
+function openStage(n, scroll) { stages.forEach(s => s.classList.toggle("open", +s.dataset.n === n)); const s = $("st" + n); if (scroll) s.scrollIntoView({ behavior: "smooth", block: "start" }); redrawStage(n); }
+stages.forEach(s => s.querySelector("header").addEventListener("click", () => { const n = +s.dataset.n; if (s.classList.contains("open")) s.classList.remove("open"); else openStage(n, false); }));
+document.querySelectorAll("[data-next]").forEach(b => b.addEventListener("click", () => { const n = +b.dataset.next; $("st" + (n - 1)).classList.add("done"); openStage(n, true); }));
+function redrawStage(n) { ({ 0: drawS0, 1: drawS1, 2: drawS2, 3: drawS3, 4: drawS4, 5: drawS5 })[n](); }
+
+
+// ================= Stage 0: where the total comes from =================
+let S0 = {};
+const VMAX = 4;   // votes drawn on a -4..+4 scale
+function initS0() {
+  S0.net = cloneNet(BASE);
+  const la = LA(), c = CASES[caseIdx], fw = forward(BASE, A());
+  S0.start = fw;
+  document.querySelectorAll(".s0la").forEach(e => e.textContent = la); document.querySelectorAll(".s0an").forEach(e => e.textContent = an(la));
+  $("s0intro").innerHTML = `The network reads this <b>${la}</b> as a <b>${c.guess}</b>. Output node <b>${la}</b> says <b>${fw.o[la].toFixed(3)}</b>, but output <b>${c.guess}</b> says <b>${fw.o[c.guess].toFixed(3)}</b>, so ${c.guess} wins. To read the digit right, output ${la} has to beat that. Its total is a vote: each hidden node's <b>activation</b> (how brightly it fired for this digit) times a <b>weight</b> that output node ${la} keeps, plus a bias. A positive vote says “looks like ${an(la)}”; a negative vote says “doesn't.” Each weight is a slider. Slide one and see what happens.`;
+  $("s0rows").innerHTML = fw.h.map((h, i) => `<div class="vrow" id="s0r${i}"><b>h${i}</b><span class="vnum"><span class="abar" style="flex:1"><i style="width:${(h * 100).toFixed(1)}%"></i></span>${h.toFixed(3)}</span><span>×</span><span class="vnum"><input type="range" min="-4" max="4" step="0.01" id="s0w${i}" aria-label="weight from h${i}"><span id="s0wv${i}" style="min-width:4.2em;text-align:right"></span></span><span>=</span><span class="vnum"><span class="vbar" style="flex:1" id="s0vb${i}"></span><span id="s0vv${i}" style="min-width:4.2em;text-align:right"></span></span><span id="s0lev${i}"></span></div>`).join("");
+  fw.h.forEach((_, i) => $("s0w" + i).addEventListener("input", e => { S0.net.W2[LA()][i] = +e.target.value; drawS0(); }));
+  drawS0();
+}
+function voteBar(v, v0) {
+  const pct = x => 50 + Math.max(-1, Math.min(1, x / VMAX)) * 50;
+  const seg = (x, s) => `left:${Math.min(50, pct(x))}%;width:${Math.abs(pct(x) - 50)}%;${s}`;
+  return `<span class="z"></span><u style="${seg(v0, "")}"></u><i style="${seg(v, `background:${v >= 0 ? "var(--pos)" : "var(--neg)"}`)}"></i>`;
+}
+function drawS0() {
+  if (!S0.net) return;
+  const la = LA(), c = CASES[caseIdx], fw = forward(S0.net, A()), fw0 = S0.start;
+  const slopeOut = fw.o[la] * (1 - fw.o[la]);           // how much the output moves per unit of total, right now
+  const lev = fw.h.map(h => slopeOut * h * 0.1), top = lev.indexOf(Math.max(...lev));
+  fw.h.forEach((h, i) => {
+    const w = S0.net.W2[la][i], w0 = BASE.W2[la][i];
+    $("s0w" + i).value = w; $("s0wv" + i).textContent = f2(w);
+    $("s0vb" + i).innerHTML = voteBar(h * w, h * w0);
+    $("s0vv" + i).innerHTML = f2(h * w);
+    $("s0lev" + i).innerHTML = `output ${f3(lev[i])}`;
+    $("s0r" + i).classList.toggle("top", i === top);
+  });
+  const b = S0.net.b2[la];
+  $("s0biasRow").innerHTML = `<b>bias</b><span class="small">input always 1</span><span></span><span class="vnum"><span class="small">(locked)</span><span style="min-width:4.2em;text-align:right">${f2(b)}</span></span><span>=</span><span class="vnum"><span class="vbar" style="flex:1">${voteBar(b, b)}</span><span style="min-width:4.2em;text-align:right">${f2(b)}</span></span><span></span>`;
+  const g = guessOf(fw.o), g0 = guessOf(fw0.o);
+  $("s0sum").innerHTML = `<div class="ln">${T(f3(fw0.z2[la]) + " → <b>" + f3(fw.z2[la]) + "</b>", "total: all the votes + bias (before → now)")}<span class="op">→ squash →</span>${T(p3(fw0.o[la]) + " → <b>" + p3(fw.o[la]) + "</b>", "output " + la + " (before → now)")}<span class="op">vs.</span>${T(p3(fw.o[c.guess]), "output " + c.guess + " (unchanged)")}</div>
+    <div class="ln" style="align-items:center">Guess: ${g0} → <b style="font-size:1.1rem;color:${g === la ? "var(--right)" : "var(--back)"}">${g}</b> ${g === la ? "✓ read right" : `✗ (output ${la} needs to pass ${p3(fw.o[c.guess])})`}</div>
+    <div class="small">Dashed box = the vote before you slid anything. The highlighted row is the weight where +0.1 moves output ${la} the most right now.</div>`;
+}
+$("s0reset").addEventListener("click", initS0);
+// ================= Stage 1: one knob =================
+let S1 = {};
+function initS1() {
+  const net = cloneNet(BASE), la = LA(), g = backward(net, A(), la);
+  const i = g.gW2[la].map(Math.abs).indexOf(Math.max(...g.gW2[la].map(Math.abs)));   // the knob that matters most
+  S1 = { ...S1, net, i, start: net.W2[la][i], unlocked: false, revealed: false, before: VAL_X.map(v => guessOf(forward(BASE, v).o)) };
+  $("s1reveal").hidden = true; $("s1learn").checked = false;
+  if (!S1.dial) { S1.dial = makeDial($("s1dial"), { size: 150, cap: "", onDrag: v => { S1.net.W2[LA()][S1.i] = Math.max(-12, Math.min(12, v)); drawS1(); } }); }
+  const c = CASES[caseIdx], fw = forward(net, A());
+  $("s1intro").innerHTML = `The network reads this <b>${la}</b> as a <b>${c.guess}</b>. Output node <b>${la}</b> should say 1 but says <b>${fw.o[la].toFixed(3)}</b>. Its total is a vote: each hidden node's output times a weight, plus a bias. One of those weights, the one connecting <b>hidden node ${i}</b> to <b>output node ${la}</b>, is now a knob you can turn. Every other number in the network is locked.`;
+  drawS1();
+}
+function drawS1() {
+  if (!$("st1").classList.contains("open") && document.readyState === "complete" && S1.drawnOnce) return; S1.drawnOnce = true;
+  const net = S1.net, la = LA(), i = S1.i, x = A(), g = backward(net, x, la), fw = g.fw, w = net.W2[la][i], slope = g.gW2[la][i];
+  S1.dial.value = w; S1.dial.help = -slope; S1.dial.rel = Math.min(1, Math.abs(slope) / .05);
+  // one step of learn from the network's real starting weight: fixed, so students can compare their turn with learn's
+  const showStep = $("s1learn").checked, n0 = cloneNet(S1.net); n0.W2[la][i] = S1.start;
+  const slope0 = backward(n0, x, la).gW2[la][i], wStep = S1.start - STEP * slope0;
+  S1.dial.ghost = showStep ? wStep : null; S1.dial.el.querySelector(".cap").innerHTML = `connects hidden node ${i}<br>to output node ${la}`; $("s1knobLbl").textContent = `The weight from hidden node ${i} to output node ${la}`; S1.dial.draw();
+  // hidden bars
+  { const c = $("s1hidden"), gg = fitCanvas(c), W = c._w; fw.h.forEach((h, k) => { const y = 8 + k * 31; gg.fillStyle = k === i ? css("--hl") : "transparent"; gg.fillRect(0, y - 4, W, 28); gg.fillStyle = css("--ink"); gg.font = "700 12px " + css("--mono"); gg.fillText(`h${k}`, 4, y + 14); gg.fillStyle = css("--chip"); gg.fillRect(34, y + 3, W - 90, 14); gg.fillStyle = css("--fwd"); gg.fillRect(34, y + 3, (W - 90) * h, 14); gg.fillStyle = css("--ink"); gg.fillText(h.toFixed(3), W - 50, y + 14); }); }
+  const z = fw.z2[la], rest = z - w * fw.h[i], o = fw.o[la], E = errorOf(fw.o, la);
+  $("s1eq").innerHTML = `<div class="ln">${T(f3(rest), "other votes")}<span class="op">+</span>${T(f3(w), `weight h${i}→${la}`, "w")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(z), "total")}<span class="op">→</span>${T("<b>" + p3(o) + "</b>", "output " + la)}</div><div class="ln">${T(E.toFixed(4), "error", "bl")}</div><div class="ln">${T(f3(g.botO[la]), "blame on total", "bl")}<span class="op">×</span>${T(p3(fw.h[i]), "h" + i)}<span class="op">=</span>${T(f3(slope), "this weight's slope", "s")}</div>${showStep ? `<div class="ln" style="color:var(--hl)">${T(f3(S1.start), "starting weight")}<span class="op">−</span>${T(STEP, "step (learning rate)")}<span class="op">×</span>${T(f3(slope0), "slope at the start")}<span class="op">=</span>${T("<b>" + f3(wStep) + "</b>", "after one step of learn")}<span class="op small">(a move of ${f3(wStep - S1.start)}: the dashed yellow line)</span></div>` : ""}${Math.abs(slope) < .002 ? "Slope ≈ 0: turning barely helps any more." : `Negative slope → turn it <b>${sgnWord(slope)}</b> to shrink the error.`.replace("Negative slope", slope < 0 ? "Negative slope" : "Positive slope")}`;
+  renderOuts($("s1outs"), fw.o, la, null, la);
+  // error curve vs this weight
+  fitWidth($("s1curve"), 520, 220);
+  const c = $("s1curve"), gg = fitCanvas(c), W = c._w, H = c._h, L = 44, R = W - 10, TP = 10, B = H - 30, lo = -10, hi = 10;
+  const Ew = ww => { const z2 = rest + ww * fw.h[i]; const oo = fw.o.slice(); oo[la] = sig(z2 + 0); return errorOf(oo, la); };
+  const pts = []; for (let k = 0; k <= 200; k++) { const ww = lo + (hi - lo) * k / 200; pts.push([ww, Ew(ww)]); }
+  const emax = Math.max(...pts.map(p => p[1])) * 1.05, emin = Math.max(0, Math.min(...pts.map(p => p[1])) * .9);
+  const X = ww => L + (ww - lo) / (hi - lo) * (R - L), Y = e => B - (e - emin) / (emax - emin) * (B - TP);
+  gg.strokeStyle = css("--line"); gg.lineWidth = 1; gg.beginPath(); gg.moveTo(L, TP); gg.lineTo(L, B); gg.lineTo(R, B); gg.stroke();
+  gg.fillStyle = css("--muted"); gg.font = "11px " + css("--mono"); for (const t of [-10, -5, 0, 5, 10]) gg.fillText(t, X(t) - 6, B + 14); gg.fillText("weight →", R - 52, B + 26); gg.fillText(emax.toFixed(2), 2, TP + 8); gg.fillText(emin.toFixed(2), 2, B);
+  gg.strokeStyle = css("--back"); gg.lineWidth = 2.5; gg.beginPath(); pts.forEach(([ww, e], k) => k ? gg.lineTo(X(ww), Y(e)) : gg.moveTo(X(ww), Y(e))); gg.stroke();
+  const wc = Math.max(lo, Math.min(hi, w)); gg.save(); gg.beginPath(); gg.rect(L, TP, R - L, B - TP); gg.clip();
+  gg.strokeStyle = css("--right"); gg.lineWidth = 2; gg.beginPath(); gg.moveTo(X(wc - 2.5), Y(E - 2.5 * slope)); gg.lineTo(X(wc + 2.5), Y(E + 2.5 * slope)); gg.stroke(); gg.restore();
+  if (showStep && wStep >= lo && wStep <= hi) { gg.strokeStyle = css("--hl"); gg.lineWidth = 2; gg.setLineDash([4, 3]); gg.beginPath(); gg.moveTo(X(wStep), TP); gg.lineTo(X(wStep), B); gg.stroke(); gg.setLineDash([]); gg.fillStyle = css("--hl"); gg.beginPath(); gg.arc(X(wStep), Y(Ew(wStep)), 5, 0, 7); gg.fill();
+    gg.font = "700 11px " + css("--mono"); const lab = `one step of learn: ${f3(wStep - S1.start)}`, tw = gg.measureText(lab).width, lx = Math.min(R - tw - 2, X(wStep) + 8), ly = B - 8;
+    gg.fillStyle = css("--panel"); gg.fillRect(lx - 3, ly - 11, tw + 6, 15); gg.fillStyle = css("--hl"); gg.fillText(lab, lx, ly); }
+  gg.fillStyle = css("--ink"); gg.beginPath(); gg.arc(X(wc), Y(E), 6, 0, 7); gg.fill();
+  gg.strokeStyle = css("--edge"); gg.setLineDash([3, 3]); gg.beginPath(); gg.moveTo(X(S1.start), TP); gg.lineTo(X(S1.start), B); gg.stroke(); gg.setLineDash([]);
+  gg.fillStyle = css("--muted"); gg.fillText("start", X(S1.start) + 3, TP + 10);
+  // the check: unlocks once this digit is read right, then stays live
+  const right = guessOf(fw.o) === la;
+  if (right) S1.unlocked = true;
+  $("s1check").hidden = !S1.unlocked; $("s1checkHint").hidden = S1.unlocked;
+  if (S1.revealed) drawS1Reveal();
+}
+function drawS1Reveal() {
+  const la = LA(), before = S1.before, now = VAL_X.map(v => guessOf(forward(S1.net, v).o));
+  let fixed = 0, broken = 0, calledBefore = 0, calledNow = 0, realNow = 0;
+  now.forEach((g, n) => { const y = VAL_Y[n], wasR = before[n] === y, isR = g === y; if (!wasR && isR) fixed++; if (wasR && !isR) broken++; if (before[n] === la) calledBefore++; if (g === la) { calledNow++; if (y === la) realNow++; } });
+  const accB = before.filter((g, n) => g === VAL_Y[n]).length, accN = now.filter((g, n) => g === VAL_Y[n]).length;
+  $("s1revealText").innerHTML = `<div class="ln" style="display:flex;flex-wrap:wrap;gap:6px 22px">
+    <span class="stat"><span class="lbl">digits called "${la}"</span><b>${calledBefore} → ${calledNow}</b></span>
+    <span class="stat"><span class="lbl">of those, really ${la}s</span><b>${realNow}</b></span>
+    <span class="stat"><span class="lbl">fixed by your knob</span><b style="color:var(--right)">${fixed}</b></span>
+    <span class="stat"><span class="lbl">broken by your knob</span><b style="color:var(--back)">${broken}</b></span>
+    <span class="stat"><span class="lbl">right overall</span><b>${accB} → ${accN} of 400</b></span></div>
+    <p style="margin:6px 0 0">${broken > fixed ? `Your knob fixed this digit${fixed > 1 ? ` and ${fixed - 1} others` : ""}, but broke <b>${broken}</b> that were right before. Hidden node ${S1.i} lights up for lots of digits, so a big weight from it to output ${la} pushes all of them toward "${la}".` : `So far your knob has fixed more than it broke. Keep turning and watch what happens.`}</p>`;
+  const maxRow = Math.max(...Array.from({ length: 10 }, (_, d) => VAL_Y.filter(y => y === d).length));
+  const Wt = fitWidth($("s1tiles"), 640, 220), s = Math.max(3, Math.min(11, Math.floor((Wt - 16) / maxRow) - 2)), gap = s > 6 ? 2 : 1;
+  setDims($("s1tiles"), null, 10 * (s + Math.max(4, s)) + 4);
+  const c = $("s1tiles"), gg = fitCanvas(c), W = c._w, rows = Array.from({ length: 10 }, () => []);
+  VAL_Y.forEach((y, n) => rows[y].push(n));
+  gg.font = "700 11px " + css("--mono");
+  rows.forEach((ns, y) => {
+    const yy = 2 + y * (s + Math.max(4, s));
+    gg.fillStyle = css("--ink"); gg.font = `700 ${Math.max(8, Math.min(11, s + 1))}px ` + css("--mono"); gg.fillText(y, 0, yy + s - 1);
+    ns.forEach((n, k) => {
+      const xx = 16 + k * (s + gap); if (xx + s > W) return;
+      const isR = now[n] === VAL_Y[n], changed = (before[n] === VAL_Y[n]) !== isR;
+      gg.fillStyle = isR ? css("--right") : css("--back"); gg.globalAlpha = changed ? 1 : .45; gg.fillRect(xx, yy, s, s); gg.globalAlpha = 1;
+      if (changed) { gg.strokeStyle = css("--hl"); gg.lineWidth = 2.5; gg.strokeRect(xx - 1, yy - 1, s + 2, s + 2); }
+    });
+  });
+}
+$("s1learn").addEventListener("change", drawS1);
+$("s1check").addEventListener("click", () => { S1.revealed = true; $("s1reveal").hidden = false; drawS1Reveal(); $("s1reveal").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+$("s1reset").addEventListener("click", () => { S1.net.W2[LA()][S1.i] = S1.start; drawS1(); });
+
+// ================= Stage 2: one node, two digits =================
+let S2 = { dials: [] };
+const s2pair = () => { const c = CASES[caseIdx]; return { xa: VAL_X[c.n], la: c.label, xb: VAL_X[c.rival], lb: VAL_Y[c.rival], ga: c.guess }; };
+function initS2() {
+  S2.net = cloneNet(BASE);
+  if (!S2.dials.length) for (let k = 0; k <= NH; k++) { const d = makeDial($("s2dials"), { size: 112, cap: "", onDrag: v => { setS2(k, v); drawS2(); } }); d.help2 = 0; S2.dials.push(d); }
+  drawS2();
+}
+function getS2(k) { const j = LA(); return k < NH ? S2.net.W2[j][k] : S2.net.b2[j]; }
+function setS2(k, v) { const j = LA(); v = Math.max(-12, Math.min(12, v)); if (k < NH) S2.net.W2[j][k] = v; else S2.net.b2[j] = v; }
+function drawS2() {
+  if (!S2.net) return;
+  const { xa, la, xb, lb, ga } = s2pair(), j = la;
+  const gA = backward(S2.net, xa, la), gB = backward(S2.net, xb, lb), hA = gA.fw.h, hB = gB.fw.h;
+  const sA = [...gA.gW2[j], gA.gb2[j]], sB = [...gB.gW2[j], gB.gb2[j]], m = Math.max(1e-9, ...sA.map(Math.abs), ...sB.map(Math.abs));
+  document.querySelectorAll(".s2la").forEach(e => e.textContent = la); document.querySelectorAll(".s2lb").forEach(e => e.textContent = lb);
+  const lev = hA.indexOf(Math.max(...hA)); document.querySelectorAll(".s2top").forEach(e => e.textContent = `h${lev} → node ${j}`);
+  $("s2panelLbl").innerHTML = `<span style="color:var(--fwd)">Output node ${j}'s</span> 6 weights + bias`;
+  $("s2intro").innerHTML = `Stage 1 fixed one digit and broke others. Here's that problem small enough to solve by hand: output node <b>${j}</b>'s 7 knobs, and just two digits. Both digits go through the <b>same</b> knobs.`;
+  S2.dials.forEach((d, k) => {
+    d.value = getS2(k); d.help = -sA[k]; d.rel = Math.abs(sA[k]) / m; d.help2 = -sB[k]; d.rel2 = Math.abs(sB[k]) / m;
+    let cap;
+    if (k < NH) {
+      const a = hA[k], b = hB[k], ratio = a / Math.max(b, .01);
+      const v = Math.max(a, b) < .25 ? ["meh", "quiet for both: little effect"]
+        : ratio > 2 && a >= .25 ? ["good", `fires more for the ${la}: turn up`]
+        : ratio < .67 && b >= .25 ? ["good", `fires more for the ${lb}: turn down`]
+        : ["bad", "can't tell them apart"];
+      cap = `<b>h${k} → node ${j}</b><div class="mono" style="font-size:.72rem">${la}: ${a.toFixed(2)}</div><div class="hbar"><i style="width:${a * 100}%"></i></div><div class="mono" style="font-size:.72rem">${lb}: ${b.toFixed(2)}</div><div class="hbar k"><i style="width:${b * 100}%"></i></div><span class="verdict ${v[0]}">${v[1]}</span>`;
+    } else cap = `<b>node ${j}'s bias</b><div class="small">input is 1 for every digit</div><span class="verdict bad">can't tell them apart</span>`;
+    d.el.querySelector(".cap").innerHTML = cap; d.el.querySelector(".cap").style.maxWidth = "120px"; d.draw();
+  });
+  drawDigit($("s2dA"), xa); drawDigit($("s2dB"), xb);
+  const oa = gA.fw.o, ob = gB.fw.o, okA = guessOf(oa) === la, okB = guessOf(ob) === lb;
+  $("s2A").innerHTML = `${an(la)}, guessed <b style="color:${okA ? "var(--right)" : "var(--back)"}">${guessOf(oa)}</b>`;
+  $("s2B").innerHTML = `${an(lb)}, guessed <b style="color:${okB ? "var(--right)" : "var(--back)"}">${guessOf(ob)}</b>`;
+  renderOuts($("s2outsA"), oa, la, forward(BASE, xa).o, j); renderOuts($("s2outsB"), ob, lb, forward(BASE, xb).o, j);
+  const bar = (o, k, txt, col) => `<span>${txt}</span><span class="obar"><i style="width:${(o[k] * 100).toFixed(1)}%;background:${col}"></i></span><span>${o[k].toFixed(3)}</span>`;
+  $("s2job").innerHTML = `<span class="lbl">Your job</span>
+    <div class="goal">Turn output node ${j}'s knobs so it wins on the ${la}, but still loses on the ${lb}.</div>
+    <div>On the ${la}, output ${j} should go <b style="color:var(--right)">up ↑</b> past output ${guessOf(forward(BASE, xa).o)}. On the ${lb}, output ${j} must stay <b style="color:var(--keep)">below</b> output ${lb}. Every turn moves output ${j} on <b>both</b> digits at once.</div>
+    <div class="race">${bar(oa, j, `on the ${la}: output ${j}`, "var(--fwd)")}${bar(oa, ga, `on the ${la}: output ${ga}`, "var(--back)")}${bar(ob, j, `on the ${lb}: output ${j}`, "var(--fwd)")}${bar(ob, lb, `on the ${lb}: output ${lb}`, "var(--keep)")}</div>
+    <div class="small">${okA && okB ? `<b style="color:var(--right)">✓ Both right: the ${la} reads as ${la} and the ${lb} still reads as ${lb}.</b>` : okA ? `<b style="color:var(--back)">The ${la} is fixed, but the ${lb} broke: it now reads as ${guessOf(ob)}.</b>` : okB ? `The ${lb} is safe. The ${la} still reads as ${guessOf(oa)}.` : `Both are wrong right now.`}</div>`;
+}
+$("s2step").addEventListener("click", () => {
+  const { xa, la, xb, lb } = s2pair(), j = la, gA = backward(S2.net, xa, la), gB = backward(S2.net, xb, lb), from = S2.dials.map((_, k) => getS2(k));
+  for (let i = 0; i < NH; i++) S2.net.W2[j][i] -= STEP * (gA.gW2[j][i] + gB.gW2[j][i]); S2.net.b2[j] -= STEP * (gA.gb2[j] + gB.gb2[j]);
+  drawS2(); animateDials(S2.dials, from, 700);
+});
+function resetS2() { const from = S2.dials.map((_, k) => getS2(k)); S2.net = cloneNet(BASE); drawS2(); animateDials(S2.dials, from, 600); }
+$("s2reset").addEventListener("click", resetS2); $("s2resetTop").addEventListener("click", resetS2);
+
+// ================= Stage 3: is the layer before to blame? =================
+let S3 = {};
+function hiddenChips(el, sel, onPick, net) {
+  const g = backward(net, A(), LA());
+  el.innerHTML = `<span class="lbl">Hidden node:</span>` + g.blameH.map((b, i) => `<button data-i="${i}" title="output ${g.fw.h[i].toFixed(3)}, blame ${f3(b)}">h${i} · blame ${f2(b)}</button>`).join("");
+  el.querySelectorAll("button").forEach(b => { b.classList.toggle("on", +b.dataset.i === sel); b.addEventListener("click", () => onPick(+b.dataset.i)); });
+}
+function initS3() {
+  const g = backward(BASE, A(), LA());
+  S3 = { i: g.blameH.map(Math.abs).indexOf(Math.max(...g.blameH.map(Math.abs))) };
+  S3.real = g.fw.h[S3.i]; S3.v = S3.real; drawS3();
+}
+function drawS3() {
+  const pick = i => { S3.i = i; S3.real = forward(BASE, A()).h[i]; S3.v = S3.real; drawS3(); };
+  hiddenChips($("s3pick"), S3.i, pick, BASE);
+  const la = LA(), i = S3.i, g = backward(BASE, A(), la), fw0 = g.fw, fw = forward(BASE, A(), { i, v: S3.v });
+  $("s3name").textContent = "h" + i; $("s3slider").value = S3.v; $("s3real").textContent = S3.real.toFixed(3); $("s3fake").textContent = S3.v.toFixed(3);
+  renderOuts($("s3outs"), fw.o, la, fw0.o);
+  // slices
+  fitWidth($("s3slices"), 520, 260);
+  const c = $("s3slices"), gg = fitCanvas(c), W = c._w, H = c._h, sl = g.slices[i], tot = g.blameH[i], m = Math.max(...sl.map(Math.abs), Math.abs(tot), 1e-9), mid = W / 2, half = W / 2 - 70;
+  gg.font = "12px " + css("--mono");
+  sl.forEach((v, j) => { const y = 6 + j * 21; gg.fillStyle = j === la ? hexA(css("--right"), .15) : "transparent"; gg.fillRect(0, y - 2, W, 20); gg.fillStyle = css("--ink"); gg.fillText(`from ${j}`, 2, y + 12); gg.fillStyle = hexA(css("--back"), .85); const len = v / m * half; gg.fillRect(Math.min(mid, mid + len), y + 2, Math.abs(len), 13); gg.fillStyle = css("--muted"); gg.fillText(f3(v), W - 52, y + 12); });
+  const yT = 6 + 10 * 21 + 6; gg.strokeStyle = css("--ink"); gg.beginPath(); gg.moveTo(0, yT - 3); gg.lineTo(W, yT - 3); gg.stroke();
+  gg.fillStyle = css("--ink"); gg.font = "700 12px " + css("--mono"); gg.fillText("total", 2, yT + 13); gg.fillStyle = css("--back"); const lt = tot / m * half; gg.fillRect(Math.min(mid, mid + lt), yT + 2, Math.abs(lt), 15); gg.fillStyle = css("--ink"); gg.fillText(f3(tot), W - 52, yT + 13);
+  gg.strokeStyle = css("--edge"); gg.beginPath(); gg.moveTo(mid, 0); gg.lineTo(mid, H); gg.stroke();
+  const E0 = errorOf(fw0.o, la), E1 = errorOf(fw.o, la), dh = S3.v - S3.real, pred = tot * dh, act = E1 - E0;
+  $("s3test").innerHTML = dh === 0 ? `Slice from output j = (blame on output j's total) × (weight from h${i} to j). Added up: <span class="bl">${f3(tot)}</span>.<br>Drag the slider: a small nudge the way blame says (${tot < 0 ? "up" : "down"}) should shrink the error.`
+    : `Nudge test: you moved h${i} by <b>${f3(dh)}</b>.<br>Blame predicts the error changes by about blame × nudge = ${f3(tot)} × ${f3(dh)} = <b>${f3(pred)}</b><br>Actual change: ${E0.toFixed(4)} → ${E1.toFixed(4)} = <b style="color:${act < 0 ? "var(--right)" : "var(--back)"}">${f3(act)}</b> ${Math.abs(dh) < .06 ? "(small nudge: close match)" : "(big nudge: the prediction drifts, because the slope itself changes as you go)"}`;
+}
+$("s3slider").addEventListener("input", e => { S3.v = +e.target.value; drawS3(); });
+$("s3back").addEventListener("click", () => { S3.v = S3.real; drawS3(); });
+
+// ================= Stage 4: the hidden node's own knobs =================
+let S4 = {};
+function initS4() {
+  S4.net = cloneNet(BASE); S4.i = S3.i;
+  const cells = Array.from({ length: 64 }, (_, k) => ({ get: () => S4.net.W1[S4.i][k], set: v => { S4.net.W1[S4.i][k] = Math.max(-12, Math.min(12, v)); }, grad: () => S4.g ? S4.g.gW1[S4.i][k] : 0, faded: A()[k] === 0 }));
+  if (!S4.grid) {
+    S4.grid = makeKnobGrid($("s4grid"), { cols: 8, rows: 8, cell: 42, cells, onChange: () => drawS4(), onHover: k => s4tip(k) });
+    S4.bias = makeDial($("s4bias"), { size: 84, cap: "bias", onDrag: v => { S4.net.b1[S4.i] = Math.max(-12, Math.min(12, v)); drawS4(); } });
+  } else S4.grid.cells.splice(0, 64, ...cells);
+  drawS4();
+}
+function s4tip(k) {
+  if (k < 0) { $("s4tip").textContent = "Hover a square, or grab it and turn."; return; }
+  const x = A()[k], w = S4.net.W1[S4.i][k], s = S4.g.gW1[S4.i][k];
+  $("s4tip").innerHTML = `pixel row ${Math.floor(k / 8)}, col ${k % 8}: ink ${x.toFixed(2)} · weight ${f3(w)} · slope ${f3(s)}${x === 0 ? " (blank pixel: turning it does nothing)" : ` → turn ${sgnWord(s)}`}`;
+}
+function drawS4() {
+  const la = LA(), i = S4.i;
+  S4.g = backward(S4.net, A(), la); const fw = S4.g.fw, fw0 = forward(BASE, A());
+  hiddenChips($("s4pick"), i, n => { S3.i = n; S4.i = n; S4.net = cloneNet(BASE); initS4(); }, S4.net);
+  $("s4name").textContent = "h" + i;
+  { const box = $("s4grid").parentElement.parentElement, avail = box.clientWidth - 24 - 126; S4.grid.setCell(Math.max(22, Math.min(42, Math.floor((avail - 14) / 8)))); }
+  S4.grid.draw(); drawDigit($("s4digit"), A());
+  S4.bias.value = S4.net.b1[i]; S4.bias.help = -S4.g.gb1[i]; S4.bias.rel = 1; S4.bias.draw();
+  $("s4eq").innerHTML = `h${i}: ${fw0.h[i].toFixed(3)} → <b>${fw.h[i].toFixed(3)}</b> · its blame (from stage 3) = <span class="bl">${f3(S4.g.blameH[i])}</span> · blame on total = <span class="bl">${f3(S4.g.botH[i])}</span><br>each pixel knob's slope = <span class="bl">${f3(S4.g.botH[i])}</span> × that pixel's ink`;
+  renderOuts($("s4outs"), fw.o, la, fw0.o);
+}
+$("s4step").addEventListener("click", () => {
+  const i = S4.i, g = backward(S4.net, A(), LA()), from = S4.net.W1[i].slice(), fb = S4.net.b1[i];
+  for (let k = 0; k < NIN; k++) S4.net.W1[i][k] -= STEP * g.gW1[i][k]; S4.net.b1[i] -= STEP * g.gb1[i];
+  drawS4(); S4.grid.animate(from, 700); animateDials([S4.bias], [fb], 700);
+});
+$("s4reset").addEventListener("click", () => { S4.net = cloneNet(BASE); drawS4(); });
+
+// ================= Stage 5: the forest =================
+let S5 = { grids: [] };
+function s5both() { const c = CASES[caseIdx]; return [[VAL_X[c.n], c.label], [VAL_X[c.rival], VAL_Y[c.rival]]]; }
+function initS5() {
+  stopRun();
+  S5.net = cloneNet(BASE); S5.hand = new Set(); S5.steps = 0; $("s5payoff").hidden = true;
+  if (!S5.grids.length) {
+    const f = $("s5forest"); f.innerHTML = "";
+    for (let i = 0; i < NH; i++) {   // one card per hidden node: 64 pixel knobs + bias
+      const card = document.createElement("div"); card.className = "card"; card.innerHTML = `<span class="lbl">hidden ${i} · 64 pixels + bias</span><canvas></canvas>`; f.appendChild(card);
+      const cells = Array.from({ length: 72 }, (_, k) => k < 64 ? { get: () => S5.net.W1[i][k], set: v => { S5.net.W1[i][k] = Math.max(-12, Math.min(12, v)); }, grad: () => S5.g.gW1[i][k], faded: false, name: `hidden ${i}, pixel (${Math.floor(k / 8)},${k % 8})`, id: `w1:${i}:${k}` }
+        : k === 64 ? { get: () => S5.net.b1[i], set: v => { S5.net.b1[i] = Math.max(-12, Math.min(12, v)); }, grad: () => S5.g.gb1[i], name: `hidden ${i} bias`, id: `b1:${i}` } : null);
+      S5.grids.push(makeKnobGrid(card.querySelector("canvas"), { cols: 8, rows: 9, cell: 20, gap: 1, cells, onChange: (k, live) => { S5.hand.add(cells[k].id); drawS5(); }, onHover: k => s5tip(cells[k]) }));
+    }
+    const card = document.createElement("div"); card.className = "card"; card.innerHTML = `<span class="lbl">outputs 0–9 · 6 weights + bias each</span><canvas></canvas>`; f.appendChild(card);
+    const cells = []; for (let j = 0; j < NOUT; j++) for (let k = 0; k < 7; k++) cells.push(k < NH ? { get: () => S5.net.W2[j][k], set: v => { S5.net.W2[j][k] = Math.max(-12, Math.min(12, v)); }, grad: () => S5.g.gW2[j][k], name: `output ${j}, weight from hidden ${k}`, id: `w2:${j}:${k}` } : { get: () => S5.net.b2[j], set: v => { S5.net.b2[j] = Math.max(-12, Math.min(12, v)); }, grad: () => S5.g.gb2[j], name: `output ${j} bias`, id: `b2:${j}` });
+    S5.grids.push(makeKnobGrid(card.querySelector("canvas"), { cols: 7, rows: 10, cell: 22, gap: 1, cells, onChange: k => { S5.hand.add(cells[k].id); drawS5(); }, onHover: k => s5tip(cells[k]) }));
+  }
+  drawS5();
+}
+function s5tip(cl) { if (!cl) { $("s5tip").textContent = "Hover any square, or grab one and turn it. Green wedges point the way that shrinks the error on the digit to fix."; return; } const s = cl.grad(); $("s5tip").textContent = `${cl.name}: weight ${f3(cl.get())} · slope ${f3(s)}${Math.abs(s) < 1e-6 ? " (no effect on this digit)" : ` → turn ${sgnWord(s)}`}`; }
+function drawS5(noGrid) {
+  const [[xa, la], [xb, lb]] = s5both();
+  S5.g = backward(S5.net, xa, la);
+  const oa = S5.g.fw.o, ob = forward(S5.net, xb).o, oa0 = forward(BASE, xa).o, ob0 = forward(BASE, xb).o;
+  drawDigit($("s5dA"), xa); drawDigit($("s5dB"), xb);
+  $("s5A").innerHTML = `${an(la)}, guessed <b style="color:${guessOf(oa) === la ? "var(--right)" : "var(--back)"}">${guessOf(oa)}</b>`;
+  $("s5B").innerHTML = `${an(lb)}, guessed <b style="color:${guessOf(ob) === lb ? "var(--right)" : "var(--back)"}">${guessOf(ob)}</b>`;
+  $("s5rivalLbl").textContent = an(lb);
+  renderOuts($("s5outsA"), oa, la, oa0); renderOuts($("s5outsB"), ob, lb, ob0);
+  $("s5err").textContent = (errorOf(oa, la) + errorOf(ob, lb)).toFixed(4);
+  $("s5hand").textContent = S5.hand.size; $("s5steps").textContent = S5.steps;
+  const val = accuracy(S5.net, VAL_X, VAL_Y); $("s5val").textContent = (val * 100).toFixed(0) + "%";
+  $("s5twist").hidden = !(S5.steps > 0 && val < accuracy(BASE, VAL_X, VAL_Y) - .02);
+  if (!noGrid) S5.grids.forEach(G => G.draw());
+}
+// one train_one step on digit `which` (0 = the wrong digit, 1 = the rival), with every knob animating
+function s5step(which, ms) {
+  const [[xa, la], [xb, lb]] = s5both(), [x, l] = which ? [xb, lb] : [xa, la];
+  const from = S5.grids.map(G => G.cells.map(cl => cl ? cl.get() : 0));
+  trainOne(S5.net, x, l); S5.steps++;
+  drawS5(true); S5.grids.forEach((G, n) => G.animate(from[n], ms));
+  $("s5payoff").hidden = false;
+}
+let runTimer = null, runN = 0;
+function stopRun() { clearInterval(runTimer); runTimer = null; $("s5run").textContent = "▶ Keep learning"; }
+$("s5one").addEventListener("click", () => { stopRun(); s5step(0, 800); });
+$("s5run").addEventListener("click", () => { if (runTimer) { stopRun(); return; } $("s5run").textContent = "❚❚ Pause"; runN = 0; runTimer = setInterval(() => { s5step(runN++ % 2, 380); if (S5.steps > 400) stopRun(); }, 520); });
+$("s5reset").addEventListener("click", initS5);
+
+// ---------- start ----------
+rebuildNet();
+openStage(0, false);
+{ let t = null; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => stages.forEach(s => s.classList.contains("open") && redrawStage(+s.dataset.n)), 120); }); }
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => stages.forEach(s => s.classList.contains("open") && redrawStage(+s.dataset.n)));
+</script>
+</body>
+</html>
