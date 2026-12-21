@@ -252,7 +252,7 @@ function tangent(g, F, x, y, m, span, col) { g.save(); g.beginPath(); g.rect(F.L
 
 // ---- start box + digit ----
 { const c = $("digit"), dpr = devicePixelRatio || 1; c.width = 88 * dpr; c.height = 88 * dpr; c.style.width = c.style.height = "88px"; const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); const s = 11; K.pix.forEach((v, k) => { const q = Math.round(255 * (1 - v / 16)); g.fillStyle = `rgb(${q},${q},${q})`; g.fillRect((k % 8) * s, Math.floor(k / 8) * s, s + .5, s + .5); }); }
-$("start").innerHTML = `total = ${H.map((h, i) => `(${h.toFixed(2)} × ${n3(W[i])})`).join(" + ")} + bias ${n3(B)} = <b>${n3(Z0)}</b><br>output 8 = squash(${n3(Z0)}) = <b class="fw">${O0.toFixed(3)}</b> &nbsp;<span style="color:var(--muted)">← what node 8 said</span><br>target for output 8 = <b>1</b> &nbsp;<span style="color:var(--muted)">← what it should have said, because this digit is an 8</span><br>output ${GUESS} = ${K.o[GUESS].toFixed(3)} is the biggest of the ten outputs, so the network guesses <b class="bl">${GUESS}</b>`;
+$("start").innerHTML = `total = ${H.map((h, i) => `(${h.toFixed(3)} × ${n3(W[i])})`).join(" + ")} + bias ${n3(B)} = <b>${n3(Z0)}</b><br>output 8 = squash(${n3(Z0)}) = <b class="fw">${O0.toFixed(3)}</b> &nbsp;<span style="color:var(--muted)">← what node 8 said</span><br>target for output 8 = <b>1</b> &nbsp;<span style="color:var(--muted)">← what it should have said, because this digit is an 8</span><br>output ${GUESS} = ${K.o[GUESS].toFixed(3)} is the biggest of the ten outputs, so the network guesses <b class="bl">${GUESS}</b>`;
 
 // ---- 1. the miss ----
 let o1 = O0;
@@ -328,7 +328,7 @@ $("nudge4").addEventListener("click", () => {
 let pick = H.indexOf(Math.max(...H));
 function vb(v, m) { const p = x => 50 + Math.max(-1, Math.min(1, x / m)) * 50; return `<span class="vb"><span class="z"></span><i style="left:${Math.min(50, p(v))}%;width:${Math.abs(p(v) - 50)}%;background:${v >= 0 ? "var(--pos)" : "var(--neg)"}"></i></span>`; }
 function draw5() {
-  $("pick5").innerHTML = H.map((h, i) => `<button data-i="${i}" class="${i === pick ? "on" : ""}">w${i} (h${i} = ${h.toFixed(2)})</button>`).join("") + `<button data-i="6" class="${pick === 6 ? "on" : ""}">bias (input 1)</button>`;
+  $("pick5").innerHTML = H.map((h, i) => `<button data-i="${i}" class="${i === pick ? "on" : ""}">w${i} (h${i} = ${h.toFixed(3)})</button>`).join("") + `<button data-i="6" class="${pick === 6 ? "on" : ""}">bias (input 1)</button>`;
   $("pick5").querySelectorAll("button").forEach(b => b.addEventListener("click", () => { pick = +b.dataset.i; draw5(); }));
   const m = Math.max(1, ...H.map((h, i) => Math.abs(h * W[i])), Math.abs(B));
   $("votes5").innerHTML = H.map((h, i) => `<span class="${i === pick ? "on" : ""}">h${i} × w${i}</span>${vb(h * W[i], m)}<span>${h.toFixed(3)} × ${n3(W[i])} = ${n3(h * W[i])}</span>`).join("")
