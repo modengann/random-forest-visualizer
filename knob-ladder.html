@@ -406,8 +406,11 @@ const T = (val, label, cls = "") => `<span class="term"><span class="${cls}">${v
 const an = n => (n === 8 ? "an " : "a ") + n;   // "an 8", "a 7"
 const sgnWord = v => v < 0 ? "up" : "down";      // a negative slope means turning up shrinks the error
 function hexA(hex, a) { const h = hex.replace("#", ""); const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
-function fitCanvas(c) { const dpr = window.devicePixelRatio || 1, w = +c.getAttribute("width"), h = +c.getAttribute("height"); if (c._w !== w || c._dpr !== dpr) { c.style.width = w + "px"; c.style.height = h + "px"; c.width = w * dpr; c.height = h * dpr; c._w = w; c._dpr = dpr; c._h = h; } const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); return g; }
-function fitWidth(c, max, min = 200) { const box = c.parentElement, cs = getComputedStyle(box); const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const w = Math.max(min, Math.min(max, Math.floor(avail))); if (+c.getAttribute("width") !== w) c.setAttribute("width", w); return w; }
+// A canvas's design size (CSS pixels) lives in data-w / data-h. Its width/height attributes hold device pixels, so never read those back.
+const dims = c => { if (!c.dataset.w) { c.dataset.w = c.getAttribute("width"); c.dataset.h = c.getAttribute("height"); } return [+c.dataset.w, +c.dataset.h]; };
+function setDims(c, w, h) { dims(c); if (w != null) c.dataset.w = w; if (h != null) c.dataset.h = h; }
+function fitCanvas(c) { const dpr = window.devicePixelRatio || 1, [w, h] = dims(c); if (c._w !== w || c._h !== h || c._dpr !== dpr) { c.style.width = w + "px"; c.style.height = h + "px"; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c._w = w; c._h = h; c._dpr = dpr; } const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); return g; }
+function fitWidth(c, max, min = 200) { const box = c.parentElement, cs = getComputedStyle(box); const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const w = Math.max(min, Math.min(max, Math.floor(avail))); setDims(c, w, null); return w; }
 function drawDigit(c, x) { const g = fitCanvas(c), s = c._w / 8; for (let k = 0; k < 64; k++) { const v = Math.round(255 * (1 - x[k])); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect((k % 8) * s, Math.floor(k / 8) * s, s + .5, s + .5); } g.strokeStyle = css("--line"); g.strokeRect(.5, .5, c._w - 1, c._w - 1); }
 const ANG = v => 150 * Math.tanh(v / 4) * Math.PI / 180;
 const VAL = a => { const d = Math.max(-149.5, Math.min(149.5, a * 180 / Math.PI)); return 4 * Math.atanh(d / 150); };   // angle back to a weight
@@ -469,7 +472,7 @@ function makeDial(parent, { size = 96, cap = "", onDrag }) {
 // ---------- grid of small knobs (stages 4 and 5) ----------
 // cells: [{get, set, grad, faded}] laid out cols x rows; one canvas; drag a cell vertically to turn it
 function makeKnobGrid(canvas, { cols, rows, cell, cells, onChange, onHover, gap = 2 }) {
-  const size = () => { canvas.setAttribute("width", cols * cell + (cols - 1) * gap); canvas.setAttribute("height", rows * cell + (rows - 1) * gap); };
+  const size = () => setDims(canvas, cols * cell + (cols - 1) * gap, rows * cell + (rows - 1) * gap);
   size();
   const G = { canvas, cells, anim: null, from: null, glow: null, scaleM: 1 };
   G.setCell = c => { if (c !== cell) { cell = c; size(); } };
@@ -676,7 +679,7 @@ function drawS1Reveal() {
     <p style="margin:6px 0 0">${broken > fixed ? `Your knob fixed this digit${fixed > 1 ? ` and ${fixed - 1} others` : ""}, but broke <b>${broken}</b> that were right before. Hidden node ${S1.i} lights up for lots of digits, so a big weight from it to output ${la} pushes all of them toward "${la}".` : `So far your knob has fixed more than it broke. Keep turning and watch what happens.`}</p>`;
   const maxRow = Math.max(...Array.from({ length: 10 }, (_, d) => VAL_Y.filter(y => y === d).length));
   const Wt = fitWidth($("s1tiles"), 640, 220), s = Math.max(3, Math.min(11, Math.floor((Wt - 16) / maxRow) - 2)), gap = s > 6 ? 2 : 1;
-  $("s1tiles").setAttribute("height", 10 * (s + Math.max(4, s)) + 4);
+  setDims($("s1tiles"), null, 10 * (s + Math.max(4, s)) + 4);
   const c = $("s1tiles"), gg = fitCanvas(c), W = c._w, rows = Array.from({ length: 10 }, () => []);
   VAL_Y.forEach((y, n) => rows[y].push(n));
   gg.font = "700 11px " + css("--mono");

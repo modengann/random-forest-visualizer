@@ -232,7 +232,8 @@ const s3 = v => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(3), n3 = v => (v < 0
 
 function fitCanvas(c, maxW) {
   const box = c.parentElement, avail = box.clientWidth - 22, w = Math.max(260, Math.min(maxW || 860, avail));
-  const h = +c.getAttribute("height"), dpr = window.devicePixelRatio || 1;
+  if (!c.dataset.h) c.dataset.h = c.getAttribute("height");   // remember the design height once: setting c.height below changes the attribute
+  const h = +c.dataset.h, dpr = window.devicePixelRatio || 1;
   c.style.width = w + "px"; c.style.height = h + "px"; c.width = w * dpr; c.height = h * dpr;
   const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, w, h];
 }
