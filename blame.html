@@ -192,6 +192,9 @@ pre .k{color:#ffd24a}
     </div>
     <p>Every weight shares the same error per total (−0.219); only the activation changes. So all seven <span class="p"><span class="term" data-c="Each is the <b>derivative of the error with respect to that weight</b>. Together they're called the <b>gradient</b>.">weight slopes</span></span><span class="c">derivatives of the error with respect to each weight</span> come from one multiplication each:</p>
     <div class="scroll"><table id="tab5"></table></div>
+    <h3 style="font:800 1.15rem var(--display);font-stretch:75%;margin:18px 0 4px">One step of <code>learn</code>, worked out</h3>
+    <p style="margin-top:0">Each weight moves a little <b>against</b> its slope: <b class="mono">change = −step × slope</b>, with step (the learning rate) = 0.5. A negative slope gives a positive change, so the weight goes up. Then <b class="mono">new weight = original + change</b>.</p>
+    <div class="scroll"><table id="tab5b"></table></div>
     <div class="calcbox c"><div class="t2">CALCULUS</div>Total = … + h1 × w1 + …, so the local slope of total with respect to w1 is just h1 (= 0.964). Chain all three local slopes along the path w1 → total → output → error: 0.964 × 0.129 × (−1.695) = <b>−0.211</b>. All seven together are the <b>gradient</b> for node 8.</div>
     <p class="takeaway">Each weight's slope = error per total × the activation it multiplies. Loud input, big slope; quiet input, small slope. All negative here, because every knob on node 8 should turn up.</p>
   </section>
@@ -338,8 +341,14 @@ function draw5() {
     [{ cls: "w", label: pick < 6 ? `weight ${nm} (h${pick} → node 8)` : "node 8's bias", val: n3(wv), id: "d5w" }, { label: "total", val: n3(Z0), id: "d5z" }, { label: "output 8", val: O0.toFixed(3), id: "d5o" }, { cls: "e", label: "error", val: E(O0, 1).toFixed(3), id: "d5e" }],
     [{ cap: "total per weight", txt: "× " + act.toFixed(3) }, { cap: "output per total", txt: "× " + SLP.toFixed(3) }, { cap: "error per output", txt: "× " + n3(BLM) }]);
   $("r5").innerHTML = `total moves by <b>${pick < 6 ? `h${pick}` : "1"}</b> = ${act.toFixed(3)} per unit of ${nm}, because only its vote (${pick < 6 ? `h${pick} × ${nm}` : "the bias itself"}) changes.<br>slope of ${nm} = ${act.toFixed(3)} × ${SLP.toFixed(3)} × ${n3(BLM)} = <b class="bl">${s3(act * BOT)}</b> &nbsp;(= error per total ${n3(BOT)} × ${act.toFixed(3)})`;
-  $("tab5").innerHTML = `<tr><th>weight</th><th>activation it multiplies</th><th>× error per total</th><th>= its slope</th><th>one step of learn (step 0.5)</th></tr>`
-    + [...H.map((h, i) => [`w${i} (h${i} → 8)`, h, W[i], i]), ["bias", 1, B, 6]].map(([n, a, w0, i]) => `<tr class="${i === pick ? "pick" : ""}"><td>${n}</td><td>${a.toFixed(3)}</td><td>${n3(BOT)}</td><td class="bl">${s3(a * BOT)}</td><td>${n3(w0)} → ${n3(w0 - STEP * a * BOT)}</td></tr>`).join("");
+  const rows = [...H.map((h, i) => [`w${i} (h${i} → 8)`, h, W[i], i]), ["bias", 1, B, 6]];
+  $("tab5").innerHTML = `<tr><th>weight</th><th>activation it multiplies</th><th>× error per total</th><th>= its slope</th></tr>`
+    + rows.map(([n, a, w0, i]) => `<tr class="${i === pick ? "pick" : ""}"><td>${n}</td><td>${a.toFixed(3)}</td><td>${n3(BOT)}</td><td class="bl">${s3(a * BOT)}</td></tr>`).join("");
+  $("tab5b").innerHTML = `<tr><th>weight</th><th>its slope</th><th>change = −0.5 × slope</th><th>original weight</th><th>+ change</th><th>= new weight</th></tr>`
+    + rows.map(([n, a, w0, i]) => {   // work from the rounded numbers shown, so every row adds up by hand
+      const r3 = v => Math.round(v * 1000) / 1000, sl = r3(a * BOT), ch = r3(-STEP * sl), ow = r3(w0), nw = r3(ow + ch);
+      return `<tr class="${i === pick ? "pick" : ""}"><td>${n}</td><td class="bl">${s3(sl)}</td><td class="gr">−0.5 × (${n3(sl)}) = ${s3(ch)}</td><td>${n3(ow)}</td><td class="gr">${s3(ch)}</td><td><b>${n3(nw)}</b></td></tr>`; }).join("")
+    + `<tr><td colspan="6" style="text-align:left;color:var(--muted);font-family:var(--body);font-size:.8rem;border:0">Rounded to 3 decimals, so each row adds up by hand. The computer keeps more decimals, so its results can differ in the last digit.</td></tr>`;
 }
 $("reset5").addEventListener("click", () => { pick = H.indexOf(Math.max(...H)); draw5(); });
 $("nudge5").addEventListener("click", () => {
@@ -351,7 +360,8 @@ $("nudge5").addEventListener("click", () => {
 });
 
 // ---- 6. learn, with numbers ----
-$("r6").innerHTML = `For w1 (h1 → node 8): slope = ${n3(BOT)} × ${H[1].toFixed(3)} = <b class="bl">${s3(BOT * H[1])}</b><br>new weight = ${n3(W[1])} − ${STEP} × (${n3(BOT * H[1])}) = <b class="gr">${n3(W[1] - STEP * BOT * H[1])}</b> (it turns up, against its negative slope).`;
+{ const r3 = v => Math.round(v * 1000) / 1000, sl = r3(BOT * H[1]), ch = r3(-STEP * sl), ow = r3(W[1]);
+  $("r6").innerHTML = `For w1 (h1 → node 8): slope = ${n3(BOT)} × ${H[1].toFixed(3)} = <b class="bl">${s3(sl)}</b><br>change = −0.5 × (${n3(sl)}) = <b class="gr">${s3(ch)}</b><br>new weight = ${n3(ow)} + ${ch.toFixed(3)} = <b class="gr">${n3(r3(ow + ch))}</b> (it turns up, against its negative slope)`; }
 
 // ---- calculus toggle (remembered on this device) + tap/hover calculus names ----
 const setCalc = on => { document.body.classList.toggle("calc", on); try { localStorage.setItem("blame-calc", on ? "1" : "0"); } catch (e) {} };
