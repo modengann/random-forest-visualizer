@@ -159,7 +159,7 @@ pre .k{color:#ffd24a}
       <div class="read" id="r3"></div>
     </div>
     <p class="p">How responsive the dimmer is at a point is the <span class="term" data-c="Its calculus name is the <b>derivative of the sigmoid</b>. For the sigmoid it happens to equal output × (1 − output).">squash's steepness</span>. For this squash there's a shortcut: <b class="mono">steepness = output × (1 − output)</b>. That's why the code only needs the output it already saved.</p>
-    <div class="calcbox c"><div class="t2">CALCULUS</div>The squash is the sigmoid, σ(z). Its derivative has a neat form: σ′(z) = σ(z) · (1 − σ(z)) = output × (1 − output). Take it as a fact about this function (the nudge above checks it). At node 8's point: 0.152 × 0.848 = <b>0.129</b>.</div>
+    <div class="calcbox c"><div class="t2">CALCULUS</div>The squash is the sigmoid, σ(z). Its derivative has a neat form: σ′(z) = σ(z) × (1 − σ(z)) = output × (1 − output). Take it as a fact about this function (the nudge above checks it). At node 8's point: 0.152 × 0.848 = <b>0.129</b>.</div>
     <p class="takeaway">At node 8's point (total −1.717, output 0.152), turning the total by 1 moves the output by only about 0.129. Node 8 is on the lower bend of the curve.</p>
   </section>
 
@@ -182,7 +182,7 @@ pre .k{color:#ffd24a}
   <section id="s5">
     <div class="kicker">5 · EACH WEIGHT</div>
     <h2>From the total to each weight</h2>
-    <p>The total is the six votes plus the bias: <b class="mono">total = h0·w0 + h1·w1 + … + h5·w5 + bias</b>. Nudge one weight and only its own vote changes, by <b>its activation × the nudge</b>. So each weight moves the total at a rate equal to the activation it multiplies. Pick a weight:</p>
+    <p>The total is the six votes plus the bias: <b class="mono">total = h0 × w0 + h1 × w1 + … + h5 × w5 + bias</b>. Nudge one weight and only its own vote changes, by <b>its activation × the nudge</b>. So each weight moves the total at a rate equal to the activation it multiplies. Pick a weight:</p>
     <div class="seg" id="pick5" style="margin:6px 0"></div>
     <div class="fig">
       <div class="votes" id="votes5"></div>
@@ -192,7 +192,7 @@ pre .k{color:#ffd24a}
     </div>
     <p>Every weight shares the same error per total (−0.219); only the activation changes. So all seven <span class="p"><span class="term" data-c="Each is the <b>derivative of the error with respect to that weight</b>. Together they're called the <b>gradient</b>.">weight slopes</span></span><span class="c">derivatives of the error with respect to each weight</span> come from one multiplication each:</p>
     <div class="scroll"><table id="tab5"></table></div>
-    <div class="calcbox c"><div class="t2">CALCULUS</div>Total = … + h1·w1 + …, so the local slope of total with respect to w1 is just h1 (= 0.964). Chain all three local slopes along the path w1 → total → output → error: 0.964 × 0.129 × (−1.695) = <b>−0.211</b>. All seven together are the <b>gradient</b> for node 8.</div>
+    <div class="calcbox c"><div class="t2">CALCULUS</div>Total = … + h1 × w1 + …, so the local slope of total with respect to w1 is just h1 (= 0.964). Chain all three local slopes along the path w1 → total → output → error: 0.964 × 0.129 × (−1.695) = <b>−0.211</b>. All seven together are the <b>gradient</b> for node 8.</div>
     <p class="takeaway">Each weight's slope = error per total × the activation it multiplies. Loud input, big slope; quiet input, small slope. All negative here, because every knob on node 8 should turn up.</p>
   </section>
 
@@ -251,7 +251,7 @@ function tangent(g, F, x, y, m, span, col) { g.save(); g.beginPath(); g.rect(F.L
 
 // ---- start box + digit ----
 { const c = $("digit"), dpr = devicePixelRatio || 1; c.width = 88 * dpr; c.height = 88 * dpr; c.style.width = c.style.height = "88px"; const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); const s = 11; K.pix.forEach((v, k) => { const q = Math.round(255 * (1 - v / 16)); g.fillStyle = `rgb(${q},${q},${q})`; g.fillRect((k % 8) * s, Math.floor(k / 8) * s, s + .5, s + .5); }); }
-$("start").innerHTML = `total = ${H.map((h, i) => `(${h.toFixed(2)} × ${n3(W[i])})`).join(" + ")} + bias ${n3(B)} = <b>${n3(Z0)}</b><br>squash(${n3(Z0)}) = <b class="fw">${O0.toFixed(3)}</b> &nbsp;·&nbsp; target <b>1</b> &nbsp;·&nbsp; output 3 says ${K.o[GUESS].toFixed(3)}, so the network guesses 3`;
+$("start").innerHTML = `total = ${H.map((h, i) => `(${h.toFixed(2)} × ${n3(W[i])})`).join(" + ")} + bias ${n3(B)} = <b>${n3(Z0)}</b><br>output 8 = squash(${n3(Z0)}) = <b class="fw">${O0.toFixed(3)}</b> &nbsp;<span style="color:var(--muted)">← what node 8 said</span><br>target for output 8 = <b>1</b> &nbsp;<span style="color:var(--muted)">← what it should have said, because this digit is an 8</span><br>output ${GUESS} = ${K.o[GUESS].toFixed(3)} is the biggest of the ten outputs, so the network guesses <b class="bl">${GUESS}</b>`;
 
 // ---- 1. the miss ----
 let o1 = O0;
@@ -276,7 +276,7 @@ function draw2() {
   dot(g, F.X(O0), F.Y(e0), css("--ink"));
   if (nudged2) { const o2 = O0 + .01; dot(g, F.X(o2), F.Y(E(o2, t2)), css("--hl"), 5); }
   const de = E(O0 + .01, t2) - e0;
-  $("r2").innerHTML = (nudged2 ? `nudge: output ${O0.toFixed(3)} → ${(O0 + .01).toFixed(3)} · error ${n4(e0)} → ${n4(E(O0 + .01, t2))} · changed by <b class="hl">${s5(de)}</b><br>rate ≈ ${s5(de)} ÷ 0.01 = <b class="hl">${s3(de / .01)}</b> per unit of output<br>` : `Press the nudge button to measure the slope.<br>`)
+  $("r2").innerHTML = (nudged2 ? `nudge: output ${O0.toFixed(3)} → ${(O0 + .01).toFixed(3)}<br>error ${n4(e0)} → ${n4(E(O0 + .01, t2))}, so it changed by <b class="hl">${s5(de)}</b><br>rate ≈ ${s5(de)} ÷ 0.01 = <b class="hl">${s3(de / .01)}</b> per unit of output<br>` : `Press the nudge button to measure the slope.<br>`)
     + `shortcut: 2 × (${O0.toFixed(3)} − ${t2}) = <b class="bl">${s3(m)}</b> &nbsp;<span class="gr">(the green line's slope)</span>`
     + (t2 === 0 ? `<br>With target 0 the slope is positive: raising the output would make the error worse.` : "");
 }
@@ -350,7 +350,7 @@ $("nudge5").addEventListener("click", () => {
 });
 
 // ---- 6. learn, with numbers ----
-$("r6").innerHTML = `For w1 (h1 → node 8): slope = ${n3(BOT)} × ${H[1].toFixed(3)} = <b class="bl">${s3(BOT * H[1])}</b> · new weight = ${n3(W[1])} − ${STEP} × (${n3(BOT * H[1])}) = <b class="gr">${n3(W[1] - STEP * BOT * H[1])}</b> (it turns up, against its negative slope).`;
+$("r6").innerHTML = `For w1 (h1 → node 8): slope = ${n3(BOT)} × ${H[1].toFixed(3)} = <b class="bl">${s3(BOT * H[1])}</b><br>new weight = ${n3(W[1])} − ${STEP} × (${n3(BOT * H[1])}) = <b class="gr">${n3(W[1] - STEP * BOT * H[1])}</b> (it turns up, against its negative slope).`;
 
 // ---- calculus toggle (remembered on this device) + tap/hover calculus names ----
 const setCalc = on => { document.body.classList.toggle("calc", on); try { localStorage.setItem("blame-calc", on ? "1" : "0"); } catch (e) {} };
